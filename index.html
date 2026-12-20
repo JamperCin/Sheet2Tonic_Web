@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sheet2Tonic Studio</title>
+  <link rel="stylesheet" href="/assets/styles.css?v=3" />
+</head>
+<body>
+  <header class="mast shell">
+    <div class="brand"><svg width="38" height="38" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#344968"/><path d="M16 27V12l14-3v15M16 16l14-3" fill="none" stroke="#fff" stroke-width="2.5"/><g fill="#ffb632"><ellipse cx="12" cy="27" rx="5" ry="4"/><ellipse cx="26" cy="24" rx="5" ry="4"/></g></svg>Sheet2Tonic</div>
+    <button id="help" type="button">How it works <span aria-hidden="true">↗</span></button>
+  </header>
+  <main class="layout shell">
+    <section class="panel-input">
+      <p class="eyebrow">Music converter</p>
+      <h1>Sheet music<br>to <strong>tonic sol-fa.</strong></h1>
+      <p class="intro">Turn your score into editable sol-fa. Check the notes, adjust the key and export a PDF or Word document.</p>
+      <form id="convert-form" novalidate>
+        <button id="dropzone" type="button" class="btn btn-primary">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V3m-6 6 6-6 6 6M4 15v5h16v-5"/></svg>
+          <span>Choose a score</span>
+        </button>
+        <span class="drop-meta">or drop it here</span>
+        <p class="formats">PDF, JPG, PNG, MusicXML or MXL</p>
+        <input
+          id="file-input"
+          name="file"
+          type="file"
+          accept=".pdf,.jpg,.jpeg,.png,.xml,.musicxml,.mxl"
+          required
+          hidden
+        />
+
+        <div id="options" hidden>
+        <p id="file-name"></p>
+        <div class="field">
+          <label for="target-key" class="field-label">Output key</label>
+          <select
+            id="target-key"
+            name="target_key"
+            class="text-input select-input"
+          >
+            <option value="">Use the original key</option>
+            <option value="C major">C major</option>
+            <option value="G major">G major</option>
+            <option value="D major">D major</option>
+            <option value="A major">A major</option>
+            <option value="E major">E major</option>
+            <option value="B major">B major</option>
+            <option value="F# major">F# major</option>
+            <option value="C# major">C# major</option>
+            <option value="F major">F major</option>
+            <option value="Bb major">Bb major</option>
+            <option value="Eb major">Eb major</option>
+            <option value="Ab major">Ab major</option>
+            <option value="Db major">Db major</option>
+            <option value="Gb major">Gb major</option>
+            <option value="Cb major">Cb major</option>
+            <option value="A minor">A minor</option>
+            <option value="E minor">E minor</option>
+            <option value="B minor">B minor</option>
+            <option value="F# minor">F# minor</option>
+            <option value="C# minor">C# minor</option>
+            <option value="G# minor">G# minor</option>
+            <option value="D# minor">D# minor</option>
+            <option value="A# minor">A# minor</option>
+            <option value="D minor">D minor</option>
+            <option value="G minor">G minor</option>
+            <option value="C minor">C minor</option>
+            <option value="F minor">F minor</option>
+            <option value="Bb minor">Bb minor</option>
+            <option value="Eb minor">Eb minor</option>
+            <option value="Ab minor">Ab minor</option>
+          </select>
+        </div>
+        <button id="convert-btn" type="submit" class="btn btn-primary">Review score →</button>
+        </div>
+      </form>
+      <div class="panel-output">
+      <div id="status" class="status" role="status"></div>
+      <section id="progress-panel" class="progress-panel hidden" aria-live="polite">
+        <div class="progress-header">
+          <strong id="progress-step">Waiting to start.</strong>
+          <span id="progress-percent" class="progress-percent">0%</span>
+        </div>
+        <div class="progress-track" aria-hidden="true">
+          <div id="progress-fill" class="progress-fill"></div>
+        </div>
+        <ol id="progress-log" class="progress-log"></ol>
+      </section>
+
+      <section id="musicxml-card" class="result hidden" aria-live="polite">
+        <div class="musicxml-header">
+          <div>
+            <strong>MusicXML Preview</strong>
+            <p class="musicxml-hint">Check the notes before generating sol-fa.</p>
+          </div>
+          <div class="musicxml-actions">
+            <button id="open-workspace-btn" type="button" class="btn btn-primary" disabled>Review score</button>
+          </div>
+        </div>
+        <p id="workspace-summary" class="workspace-summary">MusicXML workspace will be ready after extraction.</p>
+      </section>
+
+      <article id="result-card" class="result hidden" aria-live="polite">
+        <div class="key-grid">
+          <div class="key-card">
+            <span class="key-label">Detected Key</span>
+            <strong id="detected-key-signature" class="key-value">-</strong>
+          </div>
+          <div class="key-card">
+            <span class="key-label">Transcribed In</span>
+            <strong id="key-signature" class="key-value">-</strong>
+          </div>
+        </div>
+        <p id="analysis-route-label" class="field-hint">Route: -</p>
+        <p id="tonic-summary" class="workspace-summary">
+          Process MusicXML to open the tonic layout workspace for editing and final export.
+        </p>
+        <div class="download-actions">
+          <button id="open-tonic-workspace-btn" type="button" class="btn btn-secondary" disabled>
+            Edit and export
+          </button>
+        </div>
+      </article>
+      </div>
+    </section>
+    <aside class="example" aria-label="Example transcription">
+      <div class="paper">
+        <div class="caption">Twinkle, Twinkle, Little Star</div>
+        <div class="byline">Key of C major</div>
+        <svg id="sample" viewBox="0 0 440 254" role="img" aria-label="Two lines of sheet music with the matching tonic sol-fa below each note"></svg>
+      </div>
+      <button id="listen" class="btn btn-ghost" type="button">▶ &nbsp; Play example</button>
+    </aside>
+  </main>
+  <dialog id="guide">
+    <form method="dialog"><button aria-label="Close">×</button></form>
+    <h2>How it works</h2>
+    <ol>
+      <li>Choose a score or drop it onto the upload form.</li>
+      <li>Keep the original key or choose another. Select Review score to upload.</li>
+      <li>Check the sheet music, correct the MusicXML if needed and generate sol-fa.</li>
+      <li>Edit the layout and download a PDF or Word document.</li>
+    </ol>
+  </dialog>
+
+  <section id="workspace-screen" class="workspace-screen hidden" aria-labelledby="workspace-title">
+    <header class="workspace-topbar">
+      <div>
+        <p class="eyebrow">MusicXML Workspace</p>
+        <h2 id="workspace-title">Review your score</h2>
+        <p class="musicxml-hint">Listen to the score or edit the MusicXML, then generate sol-fa.</p>
+      </div>
+      <button id="workspace-close" type="button" class="btn btn-ghost workspace-close-btn">Back to converter</button>
+    </header>
+
+    <div id="score-preview-card" class="workspace-grid" aria-live="polite">
+      <section class="score-preview-card">
+        <div class="score-preview-header">
+          <div>
+            <strong>Rendered Sheet Music Preview</strong>
+            <p id="score-preview-status" class="musicxml-hint">Sheet preview will appear here after MusicXML extraction.</p>
+            <p id="playback-status" class="field-hint">Playback uses the current MusicXML in the editor.</p>
+          </div>
+        </div>
+        <div id="score-preview-shell" class="score-preview-shell">
+          <div id="score-preview" class="score-preview"></div>
+        </div>
+      </section>
+      <section class="xml-pane">
+        <label for="musicxml-editor" class="solfa-label">Editable MusicXML</label>
+        <textarea id="musicxml-editor" class="musicxml-editor" spellcheck="false"></textarea>
+      </section>
+    </div>
+
+    <footer class="workspace-footer">
+      <div class="workspace-footer-group">
+        <button id="play-score-btn" type="button" class="btn btn-secondary" disabled>Play Score</button>
+        <button id="stop-score-btn" type="button" class="btn btn-ghost" disabled>Stop</button>
+        <button id="reset-xml-btn" type="button" class="btn btn-ghost" disabled>Reset XML</button>
+        <button id="render-score-btn" type="button" class="btn btn-secondary" disabled>Update preview</button>
+      </div>
+      <div class="workspace-footer-group workspace-footer-group-end">
+        <button id="process-xml-simple-btn" type="button" class="btn btn-ghost" disabled>Process MusicXML (simple)</button>
+        <button id="process-xml-music21-btn" type="button" class="btn btn-secondary" disabled>Process MusicXML (music21)</button>
+        <button id="process-xml-btn" type="button" class="btn btn-primary" disabled>Generate sol-fa</button>
+      </div>
+    </footer>
+  </section>
+
+  <section id="tonic-screen" class="workspace-screen tonic-screen hidden" aria-labelledby="tonic-screen-title">
+    <header class="workspace-topbar">
+      <div>
+        <p class="eyebrow">Tonic Layout Workspace</p>
+        <h2 id="tonic-screen-title">Arrange And Edit Tonic Sol-fa</h2>
+        <p class="musicxml-hint">Edit the arranged tonic measure by measure, adjust export settings on the right, then save as PDF or editable Word document.</p>
+      </div>
+      <button id="tonic-close" type="button" class="btn btn-ghost workspace-close-btn">Back to score</button>
+    </header>
+
+    <div class="tonic-grid">
+      <section class="score-preview-card tonic-layout-card">
+        <div class="score-preview-header">
+          <div>
+            <strong>Editable Tonic Layout</strong>
+            <p id="tonic-layout-status" class="musicxml-hint">Generated tonic layout will appear here after processing MusicXML.</p>
+          </div>
+        </div>
+        <div id="tonic-layout-shell" class="tonic-layout-shell">
+          <div id="tonic-layout-grid" class="tonic-layout-grid"></div>
+        </div>
+      </section>
+
+      <aside class="xml-pane tonic-settings-pane">
+        <div class="tonic-settings-head">
+          <strong>Export Settings</strong>
+          <p class="musicxml-hint">These settings apply to the final PDF and DOCX exports.</p>
+        </div>
+
+        <div class="field">
+          <label for="tonic-title-input" class="field-label">Title of Song</label>
+          <input id="tonic-title-input" class="text-input" type="text" />
+        </div>
+
+        <div class="field">
+          <label for="tonic-subtitle-input" class="field-label">Subtitle / Credits</label>
+          <input id="tonic-subtitle-input" class="text-input" type="text" />
+        </div>
+
+        <div class="field">
+          <label for="tonic-composer-input" class="field-label">Composer</label>
+          <input id="tonic-composer-input" class="text-input" type="text" />
+        </div>
+
+        <div class="field">
+          <label for="tonic-key-label-input" class="field-label">Key Signature Label</label>
+          <input id="tonic-key-label-input" class="text-input" type="text" />
+        </div>
+
+        <div class="field">
+          <label for="tonic-time-signature-input" class="field-label">Time Signature</label>
+          <input id="tonic-time-signature-input" class="text-input" type="text" />
+        </div>
+
+        <div class="field">
+          <label for="tonic-title-font-size-input" class="field-label">Title Font Size</label>
+          <input id="tonic-title-font-size-input" class="text-input" type="number" min="12" max="32" step="1" value="20" />
+        </div>
+
+        <div class="field">
+          <label for="tonic-subtitle-font-size-input" class="field-label">Subtitle Font Size</label>
+          <input id="tonic-subtitle-font-size-input" class="text-input" type="number" min="8" max="22" step="1" value="12" />
+        </div>
+
+        <div class="field">
+          <label for="tonic-meta-font-size-input" class="field-label">Header Meta Font Size</label>
+          <input id="tonic-meta-font-size-input" class="text-input" type="number" min="8" max="18" step="0.5" value="11" />
+        </div>
+
+        <div class="field">
+          <label for="tonic-font-size-input" class="field-label">Tonic Font Size</label>
+          <input id="tonic-font-size-input" class="text-input" type="number" min="8" max="20" step="0.5" value="14" />
+        </div>
+
+        <div class="field">
+          <label for="tonic-lyric-font-size-input" class="field-label">Lyric Font Size</label>
+          <input id="tonic-lyric-font-size-input" class="text-input" type="number" min="8" max="18" step="0.5" value="12" />
+        </div>
+
+        <div class="field">
+          <label for="tonic-copyright-input" class="field-label">Copyright Footer</label>
+          <input id="tonic-copyright-input" class="text-input" type="text" />
+        </div>
+
+        <div class="field">
+          <label for="tonic-copyright-font-size-input" class="field-label">Copyright Font Size</label>
+          <input id="tonic-copyright-font-size-input" class="text-input" type="number" min="8" max="14" step="0.5" value="10" />
+        </div>
+
+        <p class="field-hint">The tonic lines are shown in order as Soprano, Alto, Lyrics, Tenor, Bass. Edit any cell directly before export.</p>
+      </aside>
+    </div>
+
+    <footer class="workspace-footer">
+      <div class="workspace-footer-group">
+        <button id="download-btn" type="button" class="btn btn-secondary" disabled>
+          Download Final PDF
+        </button>
+        <button id="download-docx-btn" type="button" class="btn btn-secondary" disabled>
+          Download Editable DOCX
+        </button>
+        <button id="download-overlay-btn" type="button" class="btn btn-accent" disabled>
+          Inscribe Tonic On Original PDF
+        </button>
+      </div>
+      <div class="workspace-footer-group workspace-footer-group-end">
+        <button id="tonic-back-to-converter-btn" type="button" class="btn btn-ghost">Back to converter</button>
+      </div>
+    </footer>
+  </section>
+
+  <script async src="https://unpkg.com/opensheetmusicdisplay/build/opensheetmusicdisplay.min.js"></script>
+  <script src="/assets/example.js" defer></script>
+  <script src="/config.js" defer></script>
+  <script src="/assets/app.js?v=3" defer></script>
+</body>
+</html>
