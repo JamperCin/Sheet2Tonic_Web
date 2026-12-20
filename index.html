@@ -74,6 +74,10 @@
             <option value="Ab minor">Ab minor</option>
           </select>
         </div>
+        <label class="field-hint">
+          <input type="checkbox" id="allow-ai">
+          If recognition fails or no worker starts in 12 seconds, send this score to OpenAI for a draft (up to 4 pages, 8 MB). Check notes before export.
+        </label>
         <button id="convert-btn" type="submit" class="btn btn-primary">Review score →</button>
         </div>
       </form>
@@ -151,6 +155,7 @@
       <div>
         <p class="eyebrow">MusicXML Workspace</p>
         <h2 id="workspace-title">Review your score</h2>
+        <p id="ai-review" role="status" hidden></p>
         <p class="musicxml-hint">Listen to the score or edit the MusicXML, then generate sol-fa.</p>
       </div>
       <button id="workspace-close" type="button" class="btn btn-ghost workspace-close-btn">Back to converter</button>
@@ -304,6 +309,6 @@
   <script async src="https://unpkg.com/opensheetmusicdisplay/build/opensheetmusicdisplay.min.js"></script>
   <script src="/assets/example.js" defer></script>
   <script src="/config.js" defer></script>
-  <script src="/assets/app.js?v=3" defer></script>
+  <script src="/assets/app.js?v=4" defer></script>
 </body>
 </html>

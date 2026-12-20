@@ -56,7 +56,7 @@ const tonicLyricFontSizeInput = document.getElementById("tonic-lyric-font-size-i
 const tonicCopyrightInput = document.getElementById("tonic-copyright-input");
 const tonicCopyrightFontSizeInput = document.getElementById("tonic-copyright-font-size-input");
 
-const POLL_INTERVAL_MS = 700;
+const POLL_INTERVAL_MS = 1500;
 const API_BASE = window.SHEET2TONIC_API_ORIGIN + "/api/v1";
 const xmlExt = new Set(["xml", "musicxml", "mxl"]);
 let latestResult = null;
@@ -878,14 +878,21 @@ async function renderSheetMusicPreview(xmlText, reason = "preview") {
 }
 
 async function pollJob(jobId) {
+  const start = Date.now();
   while (activeJobId === jobId) {
-    const response = await fetch(`${API_BASE}/jobs/${jobId}`);
+    const elapsed = Date.now() - start;
+    if (elapsed >= 240000) throw new Error("Conversion timed out. Try a shorter score or MusicXML.");
+    const response = await fetch(`${API_BASE}/jobs/${jobId}`, { signal: AbortSignal.timeout(20000) });
     const payload = await response.json();
 
     if (!response.ok) {
       throw new Error(payload.detail || "Unable to read conversion progress.");
     }
 
+    if (payload.status === "queued" && elapsed > 30000) {
+      throw new Error("The worker hasn't started. Try again later or upload MusicXML.");
+    }
+    setStatus(`${payload.current_step} · ${Math.round(elapsed / 1000)}s elapsed`);
     updateProgress(payload.progress, payload.current_step);
 
     if (payload.status === "completed") {
@@ -896,7 +903,7 @@ async function pollJob(jobId) {
       throw new Error(payload.error || payload.current_step || "Conversion failed.");
     }
 
-    await new Promise((resolve) => window.setTimeout(resolve, POLL_INTERVAL_MS));
+    await new Promise((resolve) => window.setTimeout(resolve, elapsed > 15000 ? 3000 : POLL_INTERVAL_MS));
   }
 
   throw new Error("A newer conversion started before this one finished.");
@@ -974,6 +981,10 @@ form.addEventListener("submit", async (event) => {
 
   const data = new FormData();
   data.append("file", file);
+  const ai = document.querySelector("#allow-ai");
+  data.append("allow_ai", String(ai.checked));
+  ai.checked = false;
+  ai.disabled = true;
   if (targetKeyInput.value.trim()) {
     data.append("target_key", targetKeyInput.value.trim());
   }
@@ -1001,6 +1012,9 @@ form.addEventListener("submit", async (event) => {
     activeJobId = createPayload.job_id;
     updateProgress(createPayload.progress, createPayload.current_step);
     const payload = await pollJob(createPayload.job_id);
+    const review = document.querySelector("#ai-review");
+    review.textContent = payload.result.ai_review || "";
+    review.hidden = !review.textContent;
 
     detectedKeySignature.textContent = payload.result.detected_key_signature || payload.result.key_signature;
     setKeyDropdownValue(payload.result.key_signature);
@@ -1036,6 +1050,7 @@ form.addEventListener("submit", async (event) => {
     setStatus(error.message, "error");
   } finally {
     activeJobId = null;
+    ai.disabled = false;
     progressPanel.classList.add("hidden");
     dropzone.disabled = targetKeyInput.disabled = convertBtn.disabled = false;
   }
