@@ -581,6 +581,23 @@ function backToConverter() {
   closeWorkspaceModal();
 }
 
+function choirRows(layout) {
+  const rows = [];
+  let row = [], bars = 0;
+  layout.forEach((measure, index) => {
+    const pickup = ["", "0"].includes(String(measure.number ?? "").trim());
+    row.push({ ...measure, _index: index, units: pickup ? 0.25 : 1 });
+    if (!pickup) bars++;
+    if (bars === 4 || row.length === 5) {
+      rows.push(row);
+      row = [];
+      bars = 0;
+    }
+  });
+  if (row.length) rows.push(row);
+  return rows;
+}
+
 function renderTonicLayoutWorkspace() {
   tonicLayoutGrid.innerHTML = "";
 
@@ -590,9 +607,11 @@ function renderTonicLayoutWorkspace() {
     return;
   }
 
-  const rows = groupMeasureLayoutByMusicXml(currentTonicLayout, musicxmlEditor.value.trim() || latestResult?.musicxml_text || "");
-  const fixedColumns = Math.max(rows[0]?.length || 1, 1);
-  const rowsPerPage = 4;
+  const choir = choirMode.checked;
+  const indexed = currentTonicLayout.map((cell, _index) => ({ ...cell, _index }));
+  const rows = choir ? choirRows(indexed) : groupMeasureLayoutByMusicXml(indexed, musicxmlEditor.value.trim() || latestResult?.musicxml_text || "");
+  const fixedColumns = Math.max(...rows.map(row => row.length), 1);
+  const rowsPerPage = choir ? 7 : 4;
   const pages = [];
   for (let index = 0; index < rows.length; index += rowsPerPage) {
     pages.push(rows.slice(index, index + rowsPerPage));
@@ -602,7 +621,7 @@ function renderTonicLayoutWorkspace() {
 
   pages.forEach((pageRows, pageIndex) => {
     const page = document.createElement("section");
-    page.className = "tonic-page";
+    page.className = choir ? "tonic-page choir-page" : "tonic-page";
 
     const header = document.createElement("header");
     header.className = "tonic-page-header";
@@ -643,9 +662,16 @@ function renderTonicLayoutWorkspace() {
     pageRows.forEach((rowMeasures) => {
       const row = document.createElement("section");
       row.className = "tonic-row";
-      row.style.gridTemplateColumns = `repeat(${fixedColumns}, minmax(0, 1fr))`;
+      const columns = choir ? rowMeasures.length : fixedColumns;
+      row.style.gridTemplateColumns = `repeat(${columns}, minmax(0, 1fr))`;
+      if (choir) {
+        const units = rowMeasures.reduce((sum, cell) => sum + cell.units, 0);
+        row.style.width = `${Math.min(100, units * 25)}%`;
+        row.style.gridTemplateColumns = rowMeasures.map(cell => `minmax(0, ${cell.units}fr)`).join(" ");
+        if (rowMeasures.at(-1)._index === indexed.length - 1) row.classList.add("final-system");
+      }
 
-      for (let columnIndex = 0; columnIndex < fixedColumns; columnIndex += 1) {
+      for (let columnIndex = 0; columnIndex < columns; columnIndex += 1) {
         const measure = rowMeasures[columnIndex];
         const cell = document.createElement("article");
         cell.className = "tonic-cell";
@@ -673,7 +699,8 @@ function renderTonicLayoutWorkspace() {
           const input = document.createElement("input");
           input.type = "text";
           input.className = `tonic-line-input${field === "lyrics" ? " tonic-line-input-lyrics" : ""}`;
-          input.placeholder = placeholder;
+          input.placeholder = choir ? "" : placeholder;
+          input.setAttribute("aria-label", `${placeholder}, ${measure.number ? "measure " + measure.number : "pickup"}`);
           input.value = measure[field] || "";
           input.style.fontSize = `${field === "lyrics" ? currentTonicRenderOptions.lyric_font_size : currentTonicRenderOptions.tonic_font_size}px`;
           input.dataset.measureIndex = String(measure._index);
@@ -731,7 +758,23 @@ function setSelectedFile(file) {
   targetKeyInput.value = "";
 }
 
+const choirMode = document.getElementById("compact-choir");
+const extraVerses = document.getElementById("extra-verses");
+function choirExportOptions() {
+  return {
+    ...currentTonicRenderOptions,
+    compact_choir: choirMode.checked,
+    stanza_lyrics: choirMode.checked ? extraVerses.value.trim().split(/\n\s*\n/).filter(Boolean) : [],
+  };
+}
+
+choirMode.addEventListener("change", () => {
+  document.getElementById("choir-verses").hidden = !choirMode.checked;
+  renderTonicLayoutWorkspace();
+});
+
 function resetConversionArtifacts() {
+  extraVerses.value = "";
   latestResult = null;
   originalMusicXmlText = "";
   renderedMusicXmlText = "";
@@ -880,14 +923,12 @@ async function renderSheetMusicPreview(xmlText, reason = "preview") {
 async function pollJob(jobId) {
   const start = Date.now();
   while (activeJobId === jobId) {
+    const payload = await readJobStatus(
+      `${API_BASE}/jobs/${jobId}`,
+      start + 240000,
+      seconds => setStatus(`Connection interrupted. Checking progress again in ${seconds}s…`)
+    );
     const elapsed = Date.now() - start;
-    if (elapsed >= 240000) throw new Error("Conversion timed out. Try a shorter score or MusicXML.");
-    const response = await fetch(`${API_BASE}/jobs/${jobId}`, { signal: AbortSignal.timeout(20000) });
-    const payload = await response.json();
-
-    if (!response.ok) {
-      throw new Error(payload.detail || "Unable to read conversion progress.");
-    }
 
     if (payload.status === "queued" && elapsed > 30000) {
       throw new Error("The worker hasn't started. Try again later or upload MusicXML.");
@@ -1268,7 +1309,7 @@ downloadBtn.addEventListener("click", async () => {
         source_filename: latestFilename,
         measure_layout: currentTonicLayout,
         musicxml_text: musicxmlEditor.value.trim() || latestResult.musicxml_text || "",
-        render_options: currentTonicRenderOptions,
+        render_options: choirExportOptions(),
       }),
     });
 
@@ -1312,7 +1353,7 @@ downloadDocxBtn.addEventListener("click", async () => {
         source_filename: latestFilename,
         measure_layout: currentTonicLayout,
         musicxml_text: musicxmlEditor.value.trim() || latestResult.musicxml_text || "",
-        render_options: currentTonicRenderOptions,
+        render_options: choirExportOptions(),
       }),
     });
     if (!response.ok) {

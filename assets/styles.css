@@ -673,3 +673,18 @@ dialog li {margin:14px 0}
     overflow-x: auto;
   }
 }
+
+/* Match the printed choir systems while retaining editable voice lines. */
+.tonic-layout-grid:has(.choir-page) { min-width: 710px; }
+.choir-page { border-radius: 4px; color: #161c22; }
+.choir-page .tonic-page-header { border-top: 1px solid #87929b; padding-top: .65rem; }
+.choir-page .tonic-page-title { text-transform: uppercase; text-decoration: underline; text-underline-offset: 3px; }
+.choir-page .tonic-page-meta { font-weight: 700; white-space: pre-wrap; }
+.choir-page .tonic-page-subtitle { order: 3; text-align: left; font: italic bold 13px Georgia, serif; }
+.choir-page .tonic-row { border: 1px solid #84909a; border-radius: 0; }
+.choir-page .final-system { border-right: 4px double #16232e; }
+.choir-page .tonic-cell { padding: 0 0 3px; gap: 0; border-color: #84909a; }
+.choir-page .tonic-cell-number { background: #edf1f4; color: #16232e; line-height: 18px; height: 18px; border-bottom: 1px solid #bac4cb; }
+.choir-page .tonic-line-input { padding: 0 4px; line-height: 20px; font-family: "Courier New", monospace; font-weight: 500; }
+.choir-page .tonic-line-input-lyrics { margin: 0; font-family: Arial, sans-serif; font-weight: 700; background: #f5f7f9; }
+.choir-page .tonic-line-input:focus { background: #fff3ce; box-shadow: inset 0 0 0 1px #a87413; }

@@ -284,6 +284,11 @@
           <input id="tonic-copyright-font-size-input" class="text-input" type="number" min="8" max="14" step="0.5" value="10" />
         </div>
 
+        <label class="field-label"><input type="checkbox" id="compact-choir" checked /> Numbered choir tables (PDF and Word)</label>
+        <div class="field" id="choir-verses">
+          <label for="extra-verses" class="field-label">Additional verses for the PDF</label>
+          <textarea id="extra-verses" class="text-input" rows="5" placeholder="Leave a blank line between verses"></textarea>
+        </div>
         <p class="field-hint">The tonic lines are shown in order as Soprano, Alto, Lyrics, Tenor, Bass. Edit any cell directly before export.</p>
       </aside>
     </div>
@@ -309,6 +314,7 @@
   <script async src="https://unpkg.com/opensheetmusicdisplay/build/opensheetmusicdisplay.min.js"></script>
   <script src="/assets/example.js" defer></script>
   <script src="/config.js" defer></script>
-  <script src="/assets/app.js?v=4" defer></script>
+  <script src="/assets/job-status.js" defer></script>
+  <script src="/assets/app.js?v=6" defer></script>
 </body>
 </html>
