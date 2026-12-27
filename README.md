@@ -19,3 +19,35 @@ python3 -m http.server 3000 --bind 127.0.0.1 --directory dist
 ```
 
 Open http://127.0.0.1:3000. Rebuild after editing. The API defaults to allowing localhost and 127.0.0.1 on port 3000 when WEB_ORIGINS is unset.
+
+
+## Experimental tonic-to-staff workspace
+
+On the research branch, open `/tonic-to-sheet.html` or follow the link on
+the existing converter. The web page uses the matching backend research
+branch and its versioned normalize, render, export-pdf and recognize-image
+routes. No keys belong in this static project. Typed conversion, staff
+preview and download do not consume AI credits.
+
+Enter one complete measure per line in each selected voice. Set key, time
+signature and traditional or explicit rhythm format. Use **Review explicit
+events** to inspect normalized tokens, or **Engrave staff score** to preview
+and download vector PDF or MusicXML. Edits invalidate outdated previews.
+The optional AI image flow requires the backend's opt-in flag, server-side
+key, quota, and explicit user consent. Review the original image and the draft
+before copying candidate events into the editor; unresolved drafts require
+manual entry. No live recognition calls are needed for ordinary conversion.
+
+After building with `node build.mjs --local` and starting both the matching
+backend and static server, run the optional browser smoke test:
+
+```sh
+python -m pip install playwright
+python -m playwright install chromium
+WEB_BASE_URL=http://127.0.0.1:3000 python tests/reverse_smoke.py
+```
+
+The smoke test exercises typed input, normalization, staff preview, downloads,
+invalidation, responsive width and page zoom. It intercepts the AI recognition
+request with a synthetic review draft to verify the consent and confirmation
+workflow without a live provider call or charges.
