@@ -78,7 +78,12 @@
           <input type="checkbox" id="allow-ai">
           If recognition fails or no worker starts in 12 seconds, send this score to OpenAI for a draft. Up to 8 billed requests per score (4 pages, 8 MB). Verify notes before export.
         </label>
-        <button id="convert-btn" type="submit" class="btn btn-primary">Review score →</button>
+        <label class="field-hint" id="automatic-option" hidden>
+          <input type="checkbox" id="automatic-lyrics">
+          Check uncertain scanned lyrics automatically. Allow one billed OpenAI request for one cropped lyric band and note positions. Fill blank syllables only if local OCR agrees.
+        </label>
+        <button id="convert-btn" type="submit" class="btn btn-primary">Convert to tonic →</button>
+        <button type="button" id="skip-review" class="btn btn-ghost" hidden>Use local draft now · a sent request may still be billed</button>
         </div>
       </form>
       <div class="panel-output">
@@ -150,6 +155,24 @@
     </ol>
   </dialog>
 
+  <dialog id="lyric-dialog" aria-labelledby="lyric-heading">
+    <form method="dialog"><button aria-label="Close lyric review">×</button></form>
+    <h2 id="lyric-heading">Review lyrics</h2>
+    <label>Measure <select id="lyric-bar"></select></label>
+    <button type="button" class="btn btn-ghost" id="lyric-undo" hidden>Undo last lyric edit</button>
+    <p id="lyric-flagged"></p>
+    <p id="lyric-message" role="status"></p>
+    <div id="lyric-detail" hidden>
+      <img id="lyric-image" alt="Original lyric band for this measure">
+      <p>Check each syllable against the image. Leave held notes blank.</p>
+      <div id="lyric-slots"></div>
+      <hr>
+      <p>Optional AI review sends only this crop and note positions to OpenAI. One billable request. Suggestions need your approval.</p>
+      <button type="button" class="btn btn-secondary" id="lyric-suggest">Send crop to OpenAI</button>
+      <button type="button" class="btn btn-primary" id="lyric-apply">Apply edits</button>
+    </div>
+  </dialog>
+
   <section id="workspace-screen" class="workspace-screen hidden" aria-labelledby="workspace-title">
     <header class="workspace-topbar">
       <div>
@@ -158,6 +181,7 @@
         <p id="ai-review" role="status" hidden></p>
         <p class="musicxml-hint">Listen to the score or edit the MusicXML, then generate sol-fa.</p>
       </div>
+      <button id="lyric-open" type="button" class="btn btn-secondary" hidden>Review lyrics</button>
       <button id="workspace-close" type="button" class="btn btn-ghost workspace-close-btn">Back to converter</button>
     </header>
 
@@ -175,6 +199,18 @@
         </div>
       </section>
       <section class="xml-pane">
+        <section id="score-checks" hidden>
+          <strong id="check-summary"></strong>
+          <details id="check-detail" hidden>
+            <summary>Review timing and lyrics</summary>
+            <ul id="check-list"></ul>
+          </details>
+          <label id="pickup-setting" hidden>Separate the last beat as a pickup
+            <select id="pickup-after"></select>
+          </label>
+          <label><input type="checkbox" id="relative-lower"> Use a lower tonic for tenor and bass</label>
+          <small>Changes sol-fa octave marks only. MusicXML and playback keep the original pitches.</small>
+        </section>
         <label for="musicxml-editor" class="solfa-label">Editable MusicXML</label>
         <textarea id="musicxml-editor" class="musicxml-editor" spellcheck="false"></textarea>
       </section>
@@ -210,6 +246,7 @@
         <div class="score-preview-header">
           <div>
             <strong>Editable Tonic Layout</strong>
+            <p id="automatic-status" role="status" class="musicxml-hint" hidden></p>
             <p id="tonic-layout-status" class="musicxml-hint">Generated tonic layout will appear here after processing MusicXML.</p>
           </div>
         </div>
@@ -285,6 +322,7 @@
         </div>
 
         <label class="field-label"><input type="checkbox" id="compact-choir" checked /> Numbered choir tables (PDF and Word)</label>
+        <p class="field-hint" id="choir-count-label">Measures per row are calculated from the notes and lyrics.</p>
         <div class="field" id="choir-verses">
           <label for="extra-verses" class="field-label">Additional verses for the PDF</label>
           <textarea id="extra-verses" class="text-input" rows="5" placeholder="Leave a blank line between verses"></textarea>
@@ -315,6 +353,8 @@
   <script src="/assets/example.js" defer></script>
   <script src="/config.js" defer></script>
   <script src="/assets/job-status.js" defer></script>
-  <script src="/assets/app.js?v=6" defer></script>
+  <script src="/assets/automatic-review.js" defer></script>
+  <script src="/assets/app.js?v=9" defer></script>
+  <script src="/assets/lyric-review.js" defer></script>
 </body>
 </html>
