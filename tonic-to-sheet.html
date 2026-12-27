@@ -87,6 +87,11 @@
               <summary>Printed sol-fa conventions (optional)</summary>
               <p class="reverse-hint">Set a voice's source tonic octave only if the printed score uses a different reference. Octave 4 is the default; review the normalized events before engraving.</p>
               <div class="reverse-settings" id="source-octaves"></div>
+              <details>
+                <summary>Positioned octave digits</summary>
+                <p class="reverse-hint">Only map marks verified in the source. Values are octave offsets relative to the selected voice reference; leave unknown marks unmapped.</p>
+                <div id="source-digit-offsets" class="reverse-settings"></div>
+              </details>
               <label class="reverse-consent">
                 <input type="checkbox" id="blank-rests">
                 <span>I have verified that empty subdivided slots in this source mean rests.</span>
@@ -119,6 +124,17 @@
             <label class="reverse-consent"><input type="checkbox" id="ai-recovery">
               <span>Allow a recovery preview if the PDF has structural damage.</span>
             </label>
+            <label class="reverse-consent"><input id="ai-region-enabled" type="checkbox"><span>Prepare only a region of this page</span></label>
+            <div id="ai-region-controls" hidden>
+              <p class="reverse-hint">Select complete measures, including every selected voice. Drag on the full-page guide, or set edges as percentages from its top left.</p>
+              <div id="ai-region-guide" hidden><img id="ai-guide-image" alt="Full page for choosing a region"><div id="ai-region-box" aria-hidden="true"></div></div>
+              <div class="reverse-settings">
+                <label class="reverse-field">Left %<input id="ai-region-left" class="text-input" type="number" min="0" max="100" value="0"></label>
+                <label class="reverse-field">Top %<input id="ai-region-top" class="text-input" type="number" min="0" max="100" value="0"></label>
+                <label class="reverse-field">Right %<input id="ai-region-right" class="text-input" type="number" min="0" max="100" value="100"></label>
+                <label class="reverse-field">Bottom %<input id="ai-region-bottom" class="text-input" type="number" min="0" max="100" value="100"></label>
+              </div>
+            </div>
             <button id="prepare-pdf-page" type="button" class="btn btn-secondary">Prepare page</button>
             <p id="ai-pdf-meta" class="reverse-hint" role="status"></p>
           </div>
@@ -127,6 +143,10 @@
             <summary>Recognition source conventions (optional)</summary>
             <p class="reverse-hint">These settings apply only to the source being recognized, not the existing explicit editor. Change them only when verified.</p>
             <div id="ai-source-octaves" class="reverse-settings"></div>
+            <details><summary>Positioned octave digits</summary>
+              <p class="reverse-hint">Map only digits whose octave offset has been verified against the source. Unknown marks will be rejected.</p>
+              <div id="ai-digit-offsets" class="reverse-settings"></div>
+            </details>
             <label class="reverse-consent"><input id="ai-blank-rests" type="checkbox"><span>I have verified that empty subdivided slots mean rests.</span></label>
           </details>
           <label class="reverse-field">Measures per voice (1–16)
