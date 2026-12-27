@@ -29,7 +29,11 @@ branch and its versioned normalize, render, export-pdf and recognize-image
 routes. No keys belong in this static project. Typed conversion, staff
 preview and download do not consume AI credits.
 
-Enter one complete measure per line in each selected voice. Set key, time
+Enter one complete measure per line in each selected voice. In explicit mode,
+append ~ to a duration to tie it to the next identical written pitch in that
+voice (e.g. `d:2~ d:2`). In traditional mode, a leading dash in a subsequent
+measure continues the prior sounded note. Unmarked repeated notes are distinct
+attacks; rests and changed pitches cannot be tied. Set key, time
 signature and traditional or explicit rhythm format. Use **Review explicit
 events** to inspect normalized tokens, or **Engrave staff score** to preview
 and download vector PDF or MusicXML. Edits invalidate outdated previews.
@@ -66,11 +70,12 @@ OpenAI requests. The existing editor and exported preview are untouched until
 **Replace editor with imported events**. Changing a file or part mapping clears
 its previous review. Applying events invalidates the old score; engrave again
 to preview and download. The browser smoke test also checks real round-trip
-MusicXML equality for both separate and shared-staff SATB inputs and a rejected
-tie without overwriting existing output.
+MusicXML equality for separate and shared-staff SATB inputs, including valid
+cross-bar ties, and rejection of an unmatched tie without overwriting output.
 
 The strict interchange subset supports up to four independently timed vocal lines,
 including two voices per staff with explicit MusicXML voice/staff identities. Each
 line must have complete aligned measures, explicit fixed key and meter and supported
-durations. Re-engraving uses separate vocal staves. MXL, ambiguous chord notation,
-ties, lyrics, repeats, tuplets, pickups, and changing signatures remain unsupported. The original display/OMR converter is unchanged.
+durations. Same-pitch start/stop ties are preserved. Re-engraving uses separate
+vocal staves. MXL, ambiguous chord notation, lyrics, repeats, tuplets, pickups,
+and changing signatures remain unsupported. The original display/OMR converter is unchanged.
