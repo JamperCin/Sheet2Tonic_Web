@@ -7,12 +7,55 @@ import os
 import base64
 import json
 from pathlib import Path
+from copy import deepcopy
 from xml.etree import ElementTree as ET
 
 from playwright.sync_api import sync_playwright, expect
 
 BASE = os.getenv("WEB_BASE_URL", "http://127.0.0.1:3000")
 EXE = os.getenv("CHROMIUM_PATH")
+
+
+def shared_staff_xml(text):
+    """Repack the generic SATB exercise into one two-staff MusicXML part."""
+    root = ET.fromstring(text)
+    parts = root.findall("part")
+    assert [part.get("id") for part in parts] == ["soprano", "alto", "tenor", "bass"]
+    part_list = root.find("part-list")
+    part_list.clear()
+    score_part = ET.SubElement(part_list, "score-part", id="choir")
+    ET.SubElement(score_part, "part-name").text = "Choir"
+    for part in parts:
+        root.remove(part)
+    combined = ET.SubElement(root, "part", id="choir")
+    for index, source_measure in enumerate(parts[0].findall("measure")):
+        measure = ET.SubElement(combined, "measure", number=source_measure.get("number"))
+        source_attributes = source_measure.find("attributes")
+        if source_attributes is not None:
+            attributes = deepcopy(source_attributes)
+            clef = attributes.find("clef")
+            staves = ET.Element("staves")
+            staves.text = "2"
+            attributes.insert(list(attributes).index(clef), staves)
+            clef.set("number", "1")
+            lower = ET.SubElement(attributes, "clef", number="2")
+            ET.SubElement(lower, "sign").text = "F"
+            ET.SubElement(lower, "line").text = "4"
+            measure.append(attributes)
+        previous_duration = 0
+        for i, part in enumerate(parts):
+            if i:
+                backup = ET.SubElement(measure, "backup")
+                ET.SubElement(backup, "duration").text = str(previous_duration)
+            notes = part.findall("measure")[index].findall("note")
+            previous_duration = 0
+            for note in notes:
+                node = deepcopy(note)
+                node.find("voice").text = str(i % 2 + 1)
+                ET.SubElement(node, "staff").text = str(i // 2 + 1)
+                measure.append(node)
+                previous_duration += int(node.findtext("duration"))
+    return ET.tostring(root, encoding="utf-8")
 
 
 def main():
@@ -85,6 +128,34 @@ def main():
         with page.expect_download() as new_xml:
             page.locator("#download-musicxml").click()
         assert ET.tostring(ET.fromstring(Path(new_xml.value.path()).read_text())) == ET.tostring(ET.fromstring(exported))
+        # Repack the same exercise into two staves with shared voice identifiers.
+        page.locator("#import-file").set_input_files({
+            "name": "shared.musicxml", "mimeType": "application/xml",
+            "buffer": shared_staff_xml(exported),
+        })
+        page.locator("#inspect-parts").click()
+        expect(page.locator("#import-mapping")).to_be_visible(timeout=45000)
+        expect(mapping).to_have_count(4)
+        expect(page.locator("#import-parts")).to_contain_text("Staff 1 · Voice 1")
+        expect(page.locator("#import-parts")).to_contain_text("Staff 2 · Voice 2")
+        expect(page.locator("#convert-import")).to_be_disabled()
+        page.set_viewport_size({"width": 390, "height": 844})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        for i, role in enumerate(("soprano", "alto", "tenor", "bass")):
+            expect(mapping.nth(i)).to_have_value("")
+            mapping.nth(i).select_option(role)
+        page.set_viewport_size({"width": 1440, "height": 1000})
+        page.locator("#convert-import").click()
+        expect(page.locator("#import-review")).to_be_visible(timeout=45000)
+        expect(page.locator("#score-page")).to_be_visible()
+        expect(page.locator("#import-events")).to_contain_text("d:1 r:1 m:1 f:1")
+        page.locator("#apply-import").click()
+        expect(page.locator("#score-placeholder")).to_be_visible()
+        page.locator("#render-score").click()
+        expect(page.locator("#score-page")).to_be_visible(timeout=45000)
+        with page.expect_download() as shared_xml:
+            page.locator("#download-musicxml").click()
+        assert ET.tostring(ET.fromstring(Path(shared_xml.value.path()).read_text())) == ET.tostring(ET.fromstring(exported))
         # A score with an unsupported tie must not overwrite the editor.
         ET.SubElement(source.find(".//note"), "tie", type="start")
         page.locator("#import-file").set_input_files({"name":"unsupported.xml", "mimeType":"application/xml", "buffer":ET.tostring(source)})
@@ -148,7 +219,7 @@ def main():
         if os.getenv("SMOKE_MOBILE_SCREENSHOT"):
             page.screenshot(path=os.environ["SMOKE_MOBILE_SCREENSHOT"], full_page=True)
         browser.close()
-    print("Reverse workspace smoke test passed: editing, normalization, engraving, downloads, exact MusicXML import and round trip, rejection, simulated AI review and mobile zoom.")
+    print("Reverse workspace smoke test passed: editing, normalization, engraving, downloads, exact separate/shared-staff MusicXML import and round trip, rejection, simulated AI review and mobile zoom.")
 
 
 if __name__ == "__main__":
