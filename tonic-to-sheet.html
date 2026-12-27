@@ -83,6 +83,16 @@
               <label><input type="checkbox" data-voice="bass"> Bass</label>
             </div>
             <p class="reverse-hint">Enter one measure per line for each selected voice, including any declared partial measure. All selected voices must have the same number of measures.</p>
+            <details id="source-conventions">
+              <summary>Printed sol-fa conventions (optional)</summary>
+              <p class="reverse-hint">Set a voice's source tonic octave only if the printed score uses a different reference. Octave 4 is the default; review the normalized events before engraving.</p>
+              <div class="reverse-settings" id="source-octaves"></div>
+              <label class="reverse-consent">
+                <input type="checkbox" id="blank-rests">
+                <span>I have verified that empty subdivided slots in this source mean rests.</span>
+              </label>
+              <p class="reverse-hint">Unclear punctuated slots remain errors by default. A wholly blank measure still requires explicit rests.</p>
+            </details>
             <div id="voice-editors"></div>
           </fieldset>
           <div class="reverse-actions">
@@ -98,7 +108,7 @@
         <p id="editor-status" class="reverse-status" role="status" aria-live="polite"></p>
         <details class="reverse-ai">
           <summary>Recognize a tonic image with AI (experimental)</summary>
-          <p class="reverse-hint">One JPEG or PNG, up to 4 MiB. Set the key, meter and voices above before recognition. AI image recognition currently requires full measures; use exact import or typed input for pickups. Review all notes, rhythms and octaves against the source; nothing is converted automatically.</p>
+          <p class="reverse-hint">One JPEG or PNG, up to 4 MiB. Set the key, meter, voices and any verified printed conventions above before recognition. AI image recognition currently requires full measures; use exact import or typed input for pickups. Review all notes, rhythms and octaves against the source; nothing is converted automatically.</p>
           <label class="reverse-field">Source image
             <input id="ai-file" class="text-input" type="file" accept="image/png,image/jpeg">
           </label>
