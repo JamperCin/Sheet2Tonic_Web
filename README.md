@@ -29,7 +29,7 @@ branch and its versioned normalize, render, export-pdf and recognize-image
 routes. No keys belong in this static project. Typed conversion, staff
 preview and download do not consume AI credits.
 
-Enter one complete measure per line in each selected voice. In explicit mode,
+Enter one measure per line in each selected voice, including any declared opening pickup or shortened complementary closing bar. In explicit mode,
 append ~ to a duration to tie it to the next identical written pitch in that
 voice (e.g. `d:2~ d:2`). In traditional mode, a leading dash in a subsequent
 measure continues the prior sounded note. Unmarked repeated notes are distinct
@@ -77,5 +77,16 @@ The strict interchange subset supports up to four independently timed vocal line
 including two voices per staff with explicit MusicXML voice/staff identities. Each
 line must have complete aligned measures, explicit fixed key and meter and supported
 durations. Same-pitch start/stop ties are preserved. Re-engraving uses separate
-vocal staves. MXL, ambiguous chord notation, lyrics, repeats, tuplets, pickups,
+vocal staves. MXL, ambiguous chord notation, lyrics, repeats, tuplets,
 and changing signatures remain unsupported. The original display/OMR converter is unchanged.
+
+### Opening pickups
+
+Set the optional pickup duration and (only if needed) complementary closing
+duration in quarter-note lengths: for example, 1/2 and 7/2 in 4/4. Leave both
+blank for full bars. All voices must have the same explicitly declared bar
+lengths. Traditional input requires integral denominator-defined grid slots;
+use explicit durations for fractional slots. Exact MusicXML import accepts
+a marked first partial measure and a marked complementary closing measure.
+The review, editor, preview, and MusicXML export retain these fields. AI image
+recognition still requires full bars and does not accept partial metadata.
