@@ -17,5 +17,6 @@ if (
 
 await mkdir("dist", { recursive: true });
 await copyFile("index.html", "dist/index.html");
+await copyFile("tonic-to-sheet.html", "dist/tonic-to-sheet.html");
 await cp("assets", "dist/assets", { recursive: true });
 await writeFile("dist/config.js", `window.SHEET2TONIC_API_ORIGIN = ${JSON.stringify(url.origin)};\n`);
