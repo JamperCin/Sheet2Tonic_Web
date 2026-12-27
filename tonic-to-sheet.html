@@ -28,14 +28,14 @@
         <h2 id="editor-title">Score editor</h2>
         <details class="reverse-ai reverse-import" id="exact-import">
           <summary>Import MusicXML (exact tonic events)</summary>
-          <p class="reverse-hint">Use one UTF-8 .musicxml or .xml file up to 2 MiB with separate monophonic parts. Shared staves, ties, pickups, lyrics, repeats, tuplets and changing signatures are not supported. The score is sent to the Sheet2Tonic backend, not OpenAI.</p>
+          <p class="reverse-hint">Use one UTF-8 .musicxml or .xml file up to 2 MiB with up to four explicit vocal lines. Two voices may share each staff. Chords without distinct voice lines, ties, pickups, lyrics, repeats, tuplets and changing signatures are not supported. Re-engraving uses separate vocal staves. The score is sent to the Sheet2Tonic backend, not OpenAI.</p>
           <label class="reverse-field">Staff notation file
             <input id="import-file" class="text-input" type="file" accept=".musicxml,.xml,application/vnd.recordare.musicxml+xml,application/xml,text/xml">
           </label>
           <button id="inspect-parts" type="button" class="btn btn-secondary" disabled>Inspect parts</button>
           <div id="import-mapping" hidden>
-            <h3>Assign vocal parts</h3>
-            <p class="reverse-hint">Confirm a unique role for every part. Inspection identifies labels only; conversion checks the musical events.</p>
+            <h3>Assign vocal lines</h3>
+            <p class="reverse-hint">Confirm a unique role for every encoded line. Inspection identifies staff and voice labels only; conversion checks the musical events.</p>
             <div id="import-parts"></div>
             <button id="convert-import" type="button" class="btn btn-secondary" disabled>Review imported tonic events</button>
           </div>
@@ -158,6 +158,6 @@
     </div>
   </main>
   <script src="/config.js" defer></script>
-  <script src="/assets/tonic-workspace.js?v=2" defer></script>
+  <script src="/assets/tonic-workspace.js?v=3" defer></script>
 </body>
 </html>
