@@ -59,3 +59,8 @@
 .score-viewport {justify-items:start}
 #score-placeholder {justify-self:center}
 #score-page {max-width:none}
+
+.reverse-import {border-top:0;border-bottom:1px solid var(--line);padding-top:0;padding-bottom:16px;margin:0 0 18px}
+.reverse-import .reverse-field {overflow-wrap:anywhere}
+.reverse-import .reverse-status {overflow-wrap:anywhere}
+#import-events {max-height:320px;overflow:auto}
