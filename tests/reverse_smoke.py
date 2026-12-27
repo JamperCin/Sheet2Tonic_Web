@@ -7,6 +7,7 @@ import os
 import base64
 import json
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 from playwright.sync_api import sync_playwright, expect
 
@@ -37,10 +38,65 @@ def main():
         assert page.locator("#score-page").evaluate("(img) => img.naturalWidth > 0")
         with page.expect_download() as xml:
             page.locator("#download-musicxml").click()
-        assert "<score-partwise" in Path(xml.value.path()).read_text()
+        exported = Path(xml.value.path()).read_text()
+        assert "<score-partwise" in exported
         with page.expect_download(timeout=45000) as pdf:
             page.locator("#download-staff-pdf").click()
         assert Path(pdf.value.path()).read_bytes().startswith(b"%PDF")
+        # Actual MusicXML round-trip through both strict backend endpoints.
+        # Deliberately rename one part so the user must map it, not infer it.
+        source = ET.fromstring(exported)
+        source.find("part-list/score-part/part-name").text = "First line"
+        data = ET.tostring(source, encoding="utf-8")
+        page.locator("#exact-import summary").click()
+        page.locator("#import-file").set_input_files({"name": "exercise.musicxml", "mimeType": "application/xml", "buffer": data})
+        page.locator("#inspect-parts").click()
+        expect(page.locator("#import-mapping")).to_be_visible(timeout=45000)
+        mapping = page.locator("#import-parts select")
+        expect(mapping).to_have_count(4)
+        expect(mapping.nth(0)).to_have_value("")
+        expect(mapping.nth(1)).to_have_value("alto")
+        expect(page.locator("#convert-import")).to_be_disabled()
+        mapping.nth(0).select_option("bass")
+        expect(page.locator("#convert-import")).to_be_disabled()
+        mapping.nth(0).select_option("soprano")
+        old_title = page.locator("#score-title").input_value()
+        old_voice = page.locator("#voice-soprano").input_value()
+        page.locator("#convert-import").click()
+        expect(page.locator("#import-review")).to_be_visible(timeout=45000)
+        expect(page.locator("#import-events")).to_contain_text("d:1 r:1 m:1 f:1")
+        expect(page.locator("#score-page")).to_be_visible()
+        expect(page.locator("#score-title")).to_have_value(old_title)
+        expect(page.locator("#voice-soprano")).to_have_value(old_voice)
+        # Changing mapping invalidates the prior candidate without affecting editor.
+        mapping.nth(0).select_option("bass")
+        expect(page.locator("#import-review")).to_be_hidden()
+        expect(page.locator("#download-staff-pdf")).to_be_enabled()
+        mapping.nth(0).select_option("soprano")
+        page.locator("#convert-import").click()
+        expect(page.locator("#import-review")).to_be_visible(timeout=45000)
+        page.locator("#apply-import").click()
+        expect(page.locator("#rhythm-format")).to_have_value("explicit")
+        expect(page.locator("#voice-soprano")).to_have_value(old_voice)
+        expect(page.locator("#score-placeholder")).to_be_visible()
+        expect(page.locator("#download-staff-pdf")).to_be_disabled()
+        page.locator("#render-score").click()
+        expect(page.locator("#score-page")).to_be_visible(timeout=45000)
+        with page.expect_download() as new_xml:
+            page.locator("#download-musicxml").click()
+        assert ET.tostring(ET.fromstring(Path(new_xml.value.path()).read_text())) == ET.tostring(ET.fromstring(exported))
+        # A score with an unsupported tie must not overwrite the editor.
+        ET.SubElement(source.find(".//note"), "tie", type="start")
+        page.locator("#import-file").set_input_files({"name":"unsupported.xml", "mimeType":"application/xml", "buffer":ET.tostring(source)})
+        expect(page.locator("#import-review")).to_be_hidden()
+        page.locator("#inspect-parts").click()
+        expect(page.locator("#import-mapping")).to_be_visible(timeout=45000)
+        mapping.nth(0).select_option("soprano")
+        page.locator("#convert-import").click()
+        expect(page.locator("#import-status")).to_contain_text("Unsupported MusicXML element", timeout=45000)
+        expect(page.locator("#import-review")).to_be_hidden()
+        expect(page.locator("#download-staff-pdf")).to_be_enabled()
+        page.locator("#exact-import summary").click()
         # Preview and downloads invalidate as soon as the underlying notes change.
         page.locator("#voice-soprano").fill("d:1")
         expect(page.locator("#download-staff-pdf")).to_be_disabled()
@@ -48,7 +104,7 @@ def main():
         page.locator("#render-score").click()
         expect(page.locator("#editor-status")).to_contain_text("same number")
         # The image workflow cannot start without explicit consent.
-        page.locator("summary").click()
+        page.locator(".reverse-ai:not(.reverse-import) summary").click()
         expect(page.locator("#recognize-image")).to_be_disabled()
         # Simulate a recognition draft without contacting OpenAI.
         calls = []
@@ -92,7 +148,7 @@ def main():
         if os.getenv("SMOKE_MOBILE_SCREENSHOT"):
             page.screenshot(path=os.environ["SMOKE_MOBILE_SCREENSHOT"], full_page=True)
         browser.close()
-    print("Reverse workspace smoke test passed: editing, normalization, engraving, downloads, simulated AI review and mobile zoom.")
+    print("Reverse workspace smoke test passed: editing, normalization, engraving, downloads, exact MusicXML import and round trip, rejection, simulated AI review and mobile zoom.")
 
 
 if __name__ == "__main__":
