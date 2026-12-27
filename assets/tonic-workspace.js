@@ -73,6 +73,9 @@
     status("ai-status", "");
     updateControls();
   }
+  function hasPartialMeasures() {
+    return Boolean($("pickup-duration").value.trim() || $("closing-duration").value.trim());
+  }
   function updateControls() {
     const b = state.busy;
     $("editor-fields").disabled = b;
@@ -86,7 +89,7 @@
     $("apply-import").disabled = b || !state.importCandidate;
     $("download-staff-pdf").disabled = b || !state.scoreRequest;
     $("download-musicxml").disabled = b || !state.result;
-    $("recognize-image").disabled = b || !$("ai-file").files.length || !$("ai-consent").checked;
+    $("recognize-image").disabled = b || hasPartialMeasures() || !$("ai-file").files.length || !$("ai-consent").checked;
     $("apply-ai").disabled = b || !state.candidate || !$("ai-confirm").checked;
     $("prev-page").disabled = b || state.page <= 0;
     $("next-page").disabled = b || !state.result || state.page >= state.result.page_count - 1;
@@ -113,13 +116,17 @@
       throw new Error("All selected voices must have the same number of measures.");
     }
     return {title: $("score-title").value.trim(), key_signature: $("key-signature").value,
-      time_signature: $("time-signature").value, rhythm_format: $("rhythm-format").value, voices: parts};
+      time_signature: $("time-signature").value, rhythm_format: $("rhythm-format").value,
+      pickup_duration: $("pickup-duration").value.trim() || null,
+      closing_duration: $("closing-duration").value.trim() || null, voices: parts};
   }
   function useRequest(request) {
     $("score-title").value = request.title || "";
     $("key-signature").value = request.key_signature;
     $("time-signature").value = request.time_signature;
     $("rhythm-format").value = request.rhythm_format;
+    $("pickup-duration").value = request.pickup_duration || "";
+    $("closing-duration").value = request.closing_duration || "";
     for (const name of voices) {
       const voice = request.voices.find((v) => v.name === name);
       checks.find((c) => c.dataset.voice === name).checked = Boolean(voice);
@@ -191,7 +198,9 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   function formatEvents(request) {
-    return request.voices.map((v) => cap(v.name) + "\n" +
+    const boundary = [request.pickup_duration ? "Pickup: " + request.pickup_duration : "",
+      request.closing_duration ? "Closing: " + request.closing_duration : ""].filter(Boolean).join(" · ");
+    return (boundary ? boundary + " quarter lengths\n\n" : "") + request.voices.map((v) => cap(v.name) + "\n" +
       v.measures.map((m, i) => (i + 1) + ". " + m).join("\n")).join("\n\n");
   }
 
@@ -232,6 +241,8 @@
     const allowedMeter = [...$("time-signature").options].some((o) => o.value === request?.time_signature);
     if (!request || request.rhythm_format !== "explicit" || !allowedKey || !allowedMeter ||
         typeof request.title !== "string" || request.title.length > 160 ||
+        [request.pickup_duration, request.closing_duration].some((v) =>
+          v != null && (typeof v !== "string" || !/^[0-9]{1,2}(?:\/[0-9]{1,3}|\.[0-9]{1,6})?$/.test(v))) ||
         !Array.isArray(request.voices) || request.voices.length !== roles.length ||
         request.voices.some((p) => !p || !roles.includes(p.name) || !Array.isArray(p.measures) ||
           !p.measures.length || p.measures.length > 64 || p.measures.some((bar) =>
@@ -380,6 +391,7 @@
     status("editor-status", "");
   });
   for (const id of ["key-signature", "time-signature"]) $(id).addEventListener("change", resetAI);
+  for (const id of ["pickup-duration", "closing-duration"]) $(id).addEventListener("input", resetAI);
   for (const check of checks) check.addEventListener("change", resetAI);
   $("ai-file").addEventListener("change", () => {
     if (state.imageUrl) URL.revokeObjectURL(state.imageUrl);
@@ -397,7 +409,7 @@
   $("ai-consent").addEventListener("change", updateControls);
   $("ai-confirm").addEventListener("change", updateControls);
   $("recognize-image").addEventListener("click", async () => {
-    if (state.busy || !$("ai-consent").checked) return;
+    if (state.busy || hasPartialMeasures() || !$("ai-consent").checked) return;
     resetAI();
     try {
       const file = $("ai-file").files[0];
