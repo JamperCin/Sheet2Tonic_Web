@@ -6,6 +6,7 @@ Requires playwright and a Chromium installation. AI is not enabled or billed.
 import os
 import base64
 import json
+import fitz
 from pathlib import Path
 from copy import deepcopy
 from xml.etree import ElementTree as ET
@@ -275,12 +276,14 @@ def main():
         page.locator("#render-score").click()
         expect(page.locator("#editor-status")).to_contain_text("same number")
         # The image workflow cannot start without explicit consent.
-        page.locator(".reverse-ai:not(.reverse-import) summary").click()
+        page.locator(".reverse-ai:not(.reverse-import) > summary").click()
         expect(page.locator("#recognize-image")).to_be_disabled()
         # Simulate a recognition draft without contacting OpenAI.
         calls = []
+        uploads = []
         def draft(route):
             calls.append(route.request.url)
+            uploads.append(route.request.post_data_buffer or b"")
             route.fulfill(status=200, content_type="application/json", body=json.dumps({
                 "draft": {"voices": [{"name": "soprano", "measures": [
                     {"notation": "d : r | m : f", "issue": ""}]}], "issues": []},
@@ -310,6 +313,46 @@ def main():
         assert len(calls) == 1
         expect(page.locator("#voice-soprano")).to_have_value("d:1 r:1 m:1 f:1")
         expect(page.locator("#score-placeholder")).to_be_visible()
+        # Actual PDF preparation, followed by two individually consented
+        # mock recognition calls. The original PDF never reaches AI.
+        with fitz.open() as doc:
+            for i in range(2):
+                sheet = doc.new_page(width=300, height=400)
+                sheet.insert_text((30, 60), "Original practice page " + str(i + 1))
+            pdf_data = doc.tobytes()
+        page.locator("#ai-file").set_input_files({"name":"practice.pdf", "mimeType":"application/pdf", "buffer":pdf_data})
+        expect(page.locator("#ai-pdf-controls")).to_be_visible()
+        expect(page.locator("#recognize-image")).to_be_disabled()
+        page.locator("#prepare-pdf-page").click()
+        expect(page.locator("#ai-pdf-meta")).to_contain_text("Page 1 of 2", timeout=45000)
+        expect(page.locator("#ai-image")).to_be_visible()
+        expect(page.locator("#recognize-image")).to_be_disabled()
+        page.locator("#ai-consent").check()
+        page.locator("#recognize-image").click()
+        expect(page.locator("#ai-review")).to_be_visible()
+        assert b"prepared-page-1.png" in uploads[-1] and b"practice.pdf" not in uploads[-1]
+        page.locator("#ai-confirm").check()
+        page.locator("#apply-ai").click()
+        page.locator("#ai-pdf-page").fill("2")
+        expect(page.locator("#ai-image")).to_be_hidden()
+        expect(page.locator("#ai-consent")).not_to_be_checked()
+        expect(page.locator("#recognize-image")).to_be_disabled()
+        page.locator("#prepare-pdf-page").click()
+        expect(page.locator("#ai-pdf-meta")).to_contain_text("Page 2 of 2", timeout=45000)
+        page.locator("#ai-consent").check()
+        page.locator("#recognize-image").click()
+        expect(page.locator("#ai-review")).to_be_visible()
+        assert b"prepared-page-2.png" in uploads[-1]
+        page.locator("#ai-confirm").check()
+        page.locator("#append-ai").click()
+        expect(page.locator("#voice-soprano")).to_have_value("d:1 r:1 m:1 f:1\nd:1 r:1 m:1 f:1")
+        expect(page.locator("#score-placeholder")).to_be_visible()
+        assert len(calls) == 3
+        page.locator("#ai-pdf-page").fill("3")
+        expect(page.locator("#ai-image")).to_be_hidden()
+        page.locator("#prepare-pdf-page").click()
+        expect(page.locator("#ai-status")).to_contain_text("Choose a valid PDF page.")
+        expect(page.locator("#recognize-image")).to_be_disabled()
         page.locator("#load-example").click()
         page.locator("#render-score").click()
         expect(page.locator("#score-page")).to_be_visible(timeout=45000)
@@ -324,7 +367,7 @@ def main():
         if os.getenv("SMOKE_MOBILE_SCREENSHOT"):
             page.screenshot(path=os.environ["SMOKE_MOBILE_SCREENSHOT"], full_page=True)
         browser.close()
-    print("Reverse workspace smoke test passed: editing, normalization, engraving, downloads, exact separate/shared-staff MusicXML import and tied-note and pickup round trip, rejection, simulated AI review and mobile zoom.")
+    print("Reverse workspace smoke test passed: editing, normalization, engraving, downloads, exact separate/shared-staff MusicXML import and tied-note and pickup round trip, rejection, PDF page preparation, simulated AI review/append and mobile zoom.")
 
 
 if __name__ == "__main__":
