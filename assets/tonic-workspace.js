@@ -8,7 +8,7 @@
   const activeVoices = () => voices.filter((name) => checks.find((c) => c.dataset.voice === name).checked);
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
   const state = {busy: false, result: null, scoreRequest: null, normalized: null, candidate: null,
-    page: 0, pageUrl: null, imageUrl: null, imageFile: null, pdfFile: null, pdfCount: 0, guideUrl: null, importText: null, importParts: [], importCandidate: null};
+    page: 0, pageUrl: null, imageUrl: null, imageFile: null, pdfFile: null, pdfCount: 0, guideUrl: null, suggestions: [], importText: null, importParts: [], importCandidate: null};
   const major = ["C","G","D","A","E","B","F#","C#","F","Bb","Eb","Ab","Db","Gb","Cb"];
   const minor = ["A","E","B","F#","C#","G#","D#","A#","D","G","C","F","Bb","Eb","Ab"];
   for (const [names, mode] of [[major, "major"], [minor, "minor"]]) {
@@ -125,7 +125,7 @@
     const b = state.busy;
     $("editor-fields").disabled = b;
     for (const id of ["render-score", "normalize-score", "load-example",
-                      "ai-file", "ai-measures", "ai-confirm", "ai-pdf-page", "ai-recovery", "ai-blank-rests", "ai-region-enabled", ...regionEdges.map(edge => "ai-region-" + edge), ...digits.map((_,i) => "ai-digit-offset-" + i), ...voices.map(name => "ai-source-octave-" + name)]) $(id).disabled = b;
+                      "ai-file", "ai-measures", "ai-confirm", "ai-pdf-page", "ai-recovery", "ai-blank-rests", "ai-region-enabled", "ai-suggested-region", ...regionEdges.map(edge => "ai-region-" + edge), ...digits.map((_,i) => "ai-digit-offset-" + i), ...voices.map(name => "ai-source-octave-" + name)]) $(id).disabled = b;
     $("ai-consent").disabled = b || !state.imageFile;
     $("prepare-pdf-page").disabled = b || !state.pdfFile;
     $("apply-normalized").disabled = b || !state.normalized;
@@ -498,6 +498,8 @@
   function clearGuide() {
     if (state.guideUrl) URL.revokeObjectURL(state.guideUrl);
     state.guideUrl = null; $("ai-guide-image").removeAttribute("src"); $("ai-region-guide").hidden = true;
+    state.suggestions = []; $("ai-suggestions").hidden = true;
+    $("ai-suggested-region").replaceChildren(new Option("Choose a region", ""));
   }
   function resetRegion() {
     $("ai-region-enabled").checked = false;
@@ -525,10 +527,35 @@
       if (r) Object.assign($("ai-region-box").style, {left:r.left/10+"%", top:r.top/10+"%", width:(r.right-r.left)/10+"%",height:(r.bottom-r.top)/10+"%"});
     } catch (_) { $("ai-region-box").hidden = true; }
   }
-  function showGuide(file) {
+  function readSuggestions(result, region) {
+    const list = Object.hasOwn(result, "suggested_regions") ? result.suggested_regions : [];
+    if (!Array.isArray(list) || list.length > 12 || (region && list.length)) throw new Error("Invalid score region suggestions.");
+    let previous = 0;
+    for (const item of list) {
+      if (!item || Object.keys(item).length !== 4 || item.left !== 0 || item.right !== 1000 ||
+          !Number.isInteger(item.top) || !Number.isInteger(item.bottom) || item.top % 10 || item.bottom % 10 ||
+          item.top < previous || item.bottom > 1000 || item.bottom - item.top < 50) throw new Error("Invalid score region suggestions.");
+      previous = item.bottom;
+    }
+    return list;
+  }
+  function showGuide(file, suggestions) {
     clearGuide(); state.guideUrl = URL.createObjectURL(file);
+    state.suggestions = suggestions;
+    suggestions.forEach((r, i) => $("ai-suggested-region").add(new Option("Region " + (i+1) + " — " + r.top/10 + "–" + r.bottom/10 + "%", String(i))));
+    $("ai-suggestions").hidden = !suggestions.length;
     $("ai-guide-image").src = state.guideUrl; updateRegionGuide();
   }
+  $("ai-suggested-region").addEventListener("change", () => {
+    const value = $("ai-suggested-region").value;
+    if (state.busy || value === "") return;
+    const r = state.suggestions[Number(value)];
+    if (!r) return;
+    $("ai-region-enabled").checked = true;
+    regionEdges.forEach(edge => $("ai-region-" + edge).value = String(r[edge]/10));
+    invalidatePdfRegion();
+    $("ai-suggested-region").value = "";
+  });
   function invalidatePdfPage() {
     clearSourceImage(); clearGuide(); resetRegion();
     $("ai-pdf-meta").textContent = state.pdfCount ? state.pdfCount + " pages. Prepare the selected page before recognition." : "";
@@ -590,6 +617,7 @@
           typeof result.image_base64 !== "string" || result.image_base64.length > 5592408) {
         throw new Error("Backend returned invalid prepared-page data.");
       }
+      const suggestions = readSuggestions(result, region);
       const bytes = Uint8Array.from(atob(result.image_base64), char => char.charCodeAt(0));
       if (!bytes.length || bytes.length > 4 * 1024 * 1024) throw new Error("Invalid prepared image size.");
       const file = new File([bytes], "prepared-page-" + page + (region ? "-region" : "") + (result.mime_type === "image/png" ? ".png" : ".jpg"), {type: result.mime_type});
@@ -598,10 +626,10 @@
       bitmap.close();
       if (!valid) throw new Error("Prepared image dimensions do not match.");
       state.pdfCount = result.page_count; $("ai-pdf-page").max = String(result.page_count);
-      if (!region) showGuide(file);
+      if (!region) showGuide(file, suggestions);
       showSourceImage(file);
       $("ai-pdf-meta").textContent = "Page " + page + " of " + result.page_count + (region ? " · selected region" : " · full page") + (result.repaired_document ? " — Recovery preview: verify the original page count and content carefully; export a clean PDF if incomplete." : "");
-      status("ai-status", "Page prepared. Inspect the image before consenting to recognition.");
+      status("ai-status", !region && suggestions.length ? "Page prepared. Choose a suggested region, or inspect the full page before consenting to recognition." : "Page prepared. Inspect the image before consenting to recognition.");
     } catch (error) { status("ai-status", error.message, true); }
     finally { setBusy(false); }
   });
