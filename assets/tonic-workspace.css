@@ -1,0 +1,61 @@
+.reverse-workspace {padding:clamp(26px,5vh,56px) 0 60px}
+.reverse-mast {gap:22px}
+.reverse-brand {color:var(--ink);text-decoration:none}
+.reverse-mast nav {display:flex;align-items:center;gap:18px;font-size:14px;font-weight:650}
+.reverse-mast nav a {color:var(--ink-soft);text-decoration:none;white-space:nowrap}
+.reverse-mast nav a[aria-current] {color:var(--accent-2);border-bottom:2px solid var(--gold);padding-bottom:4px}
+.reverse-heading {display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:28px}
+.reverse-heading h1 {font-size:clamp(28px,4vw,48px);line-height:1.1;letter-spacing:-.045em;margin:0 0 8px}
+.reverse-heading p {color:var(--ink-soft);margin:0}
+.reverse-grid {display:grid;grid-template-columns:minmax(310px, 0.87fr) minmax(0,1.3fr);gap:18px;align-items:start}
+.reverse-card {background:#fff;border:1px solid var(--line);border-radius:17px;padding:clamp(17px,2.6vw,28px);min-width:0}
+.reverse-card h2 {font-size:19px;letter-spacing:-.035em;margin:0 0 18px}
+.reverse-card h3 {font-size:15px;margin:16px 0 8px}
+.reverse-card fieldset {border:0;margin:0;padding:0;min-width:0}
+.reverse-field {display:grid;gap:6px;margin-bottom:13px;font-weight:650;font-size:14px;min-width:0}
+.reverse-field .text-input {width:100%;min-width:0;font-weight:400;font-size:14px;box-sizing:border-box}
+.reverse-settings {display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.reverse-hint {font-size:12px;line-height:1.55;color:var(--ink-soft);margin:4px 0 12px}
+.reverse-voices {display:flex;flex-wrap:wrap;gap:10px 14px;padding:11px 0 6px;font-weight:650;font-size:13px}
+.reverse-voices label,.reverse-consent {display:flex;align-items:center;gap:7px}
+.reverse-consent {align-items:flex-start;font-size:13px;margin:12px 0}
+.reverse-consent input,.reverse-voices input {accent-color:var(--accent-2);margin-top:3px}
+.reverse-voice textarea {resize:vertical;min-height:82px;line-height:1.65;font:14px/1.6 ui-monospace,monospace}
+.reverse-actions {display:flex;flex-wrap:wrap;gap:9px;margin-top:16px}
+.reverse-actions .btn {width:auto;min-height:42px;padding:10px 14px;font-size:13px}
+.reverse-card .btn:disabled {opacity:.48;cursor:not-allowed}
+.reverse-status {font-size:13px;line-height:1.55;white-space:pre-wrap;min-height:1em;margin:12px 0 0;color:var(--ink-soft)}
+.reverse-status[data-error="true"] {color:var(--danger)}
+.reverse-ai {border-top:1px solid var(--line);padding-top:15px;margin-top:18px}
+.reverse-ai summary {font-weight:650;cursor:pointer;font-size:14px;margin-bottom:9px}
+.reverse-ai img {display:block;width:100%;max-height:220px;object-fit:contain;border-radius:8px;background:#f6f4f1;margin:8px 0 12px}
+.reverse-card pre {white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.65 ui-monospace,monospace;background:#f6f4f1;border:1px solid var(--line);border-radius:9px;padding:12px;margin:8px 0}
+.reverse-ai ul {font-size:13px;color:var(--danger);padding-left:20px}
+.reverse-normalized {border-top:1px solid var(--line);margin:14px 0}
+.preview-heading {display:flex;gap:10px;justify-content:space-between;align-items:flex-start}
+.preview-heading h2 {margin-bottom:4px}
+#page-controls {display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:12px}
+#page-controls .btn {width:auto;min-width:30px;padding:4px}
+.score-viewport {display:grid;place-items:center;min-height:460px;max-height:76vh;overflow:auto;background:#f1efeb;border:1px solid var(--line);border-radius:12px;padding:14px;align-items:start}
+#score-placeholder {align-self:center;text-align:center;color:var(--ink-soft);max-width:240px;font-size:14px;padding:28px 0}
+#score-placeholder svg {opacity:.55}
+#score-page {display:block;width:100%;height:auto;background:#fff;box-shadow:0 4px 16px #1b24331a}
+.reverse-preview footer {justify-content:flex-start}
+.reverse-card [hidden] {display:none !important}
+.reverse-heading .btn {white-space:nowrap;width:auto}
+@media(max-width:860px) {
+  .reverse-grid {grid-template-columns:1fr}
+  .score-viewport {min-height:360px}
+}
+@media(max-width:520px) {
+  .reverse-mast {align-items:flex-start;flex-direction:column;gap:10px}
+  .reverse-heading {align-items:flex-start;flex-direction:column}
+  .reverse-card {padding:15px}
+  .reverse-card .reverse-actions .btn {flex:1}
+}
+
+.reverse-zoom {display:flex;align-items:center;justify-content:flex-end;gap:8px;margin:8px 0;font-size:12px;color:var(--ink-soft)}
+.reverse-zoom .text-input {font-size:12px;width:auto;min-height:32px;padding:5px 8px}
+.score-viewport {justify-items:start}
+#score-placeholder {justify-self:center}
+#score-page {max-width:none}
