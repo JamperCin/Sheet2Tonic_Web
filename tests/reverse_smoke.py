@@ -332,12 +332,17 @@ def main():
             for i in range(2):
                 sheet = doc.new_page(width=300, height=400)
                 sheet.insert_text((30, 60), "Original practice page " + str(i + 1))
+                if i == 1:
+                    for top in (90, 220):
+                        sheet.draw_rect(fitz.Rect(25, top, 275, top + 95))
+                        sheet.draw_line((150, top), (150, top + 95))
             pdf_data = doc.tobytes()
         page.locator("#ai-file").set_input_files({"name":"practice.pdf", "mimeType":"application/pdf", "buffer":pdf_data})
         expect(page.locator("#ai-pdf-controls")).to_be_visible()
         expect(page.locator("#recognize-image")).to_be_disabled()
         page.locator("#prepare-pdf-page").click()
         expect(page.locator("#ai-pdf-meta")).to_contain_text("Page 1 of 2", timeout=45000)
+        expect(page.locator("#ai-suggestions")).to_be_hidden()
         expect(page.locator("#ai-image")).to_be_visible()
         expect(page.locator("#recognize-image")).to_be_disabled()
         page.locator("#ai-consent").check()
@@ -352,8 +357,22 @@ def main():
         expect(page.locator("#recognize-image")).to_be_disabled()
         page.locator("#prepare-pdf-page").click()
         expect(page.locator("#ai-pdf-meta")).to_contain_text("Page 2 of 2", timeout=45000)
+        expect(page.locator("#ai-suggested-region option")).to_have_count(3)
+        expect(page.locator("#ai-region-enabled")).not_to_be_checked()
         page.locator("#ai-consent").check()
-        page.locator("#ai-region-enabled").check()
+        page.locator("#ai-suggested-region").select_option("1")
+        expect(page.locator("#ai-region-enabled")).to_be_checked()
+        expect(page.locator("#ai-region-left")).to_have_value("0")
+        expect(page.locator("#ai-region-right")).to_have_value("100")
+        assert int(page.locator("#ai-region-top").input_value()) > 40
+        expect(page.locator("#recognize-image")).to_be_disabled()
+        expect(page.locator("#ai-consent")).not_to_be_checked()
+        page.locator("#prepare-pdf-page").click()
+        expect(page.locator("#ai-pdf-meta")).to_contain_text("selected region", timeout=45000)
+        expect(page.locator("#ai-suggestions")).to_be_visible()
+        expect(page.locator("#recognize-image")).to_be_disabled()
+        page.locator("#ai-consent").check()
+        page.locator("#ai-suggested-region").select_option("0")
         expect(page.locator("#ai-consent")).not_to_be_checked()
         expect(page.locator("#ai-image")).to_be_hidden()
         expect(page.locator("#ai-region-guide")).to_be_visible()
@@ -390,6 +409,7 @@ def main():
         expect(page.locator("#score-placeholder")).to_be_visible()
         assert len(calls) == 3
         page.locator("#ai-pdf-page").fill("3")
+        expect(page.locator("#ai-suggestions")).to_be_hidden()
         expect(page.locator("#ai-image")).to_be_hidden()
         page.locator("#prepare-pdf-page").click()
         expect(page.locator("#ai-status")).to_contain_text("Choose a valid PDF page.")
@@ -408,7 +428,7 @@ def main():
         if os.getenv("SMOKE_MOBILE_SCREENSHOT"):
             page.screenshot(path=os.environ["SMOKE_MOBILE_SCREENSHOT"], full_page=True)
         browser.close()
-    print("Reverse workspace smoke test passed: editing, normalization, engraving, downloads, exact separate/shared-staff MusicXML import and tied-note and pickup round trip, rejection, PDF page/region preparation, positioned digit mapping, simulated AI review/append and mobile zoom.")
+    print("Reverse workspace smoke test passed: editing, normalization, engraving, downloads, exact separate/shared-staff MusicXML import and tied-note and pickup round trip, rejection, PDF page/region preparation and advisory frame suggestions, positioned digit mapping, simulated AI review/append and mobile zoom.")
 
 
 if __name__ == "__main__":
