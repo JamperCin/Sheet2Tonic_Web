@@ -8,7 +8,7 @@
   const activeVoices = () => voices.filter((name) => checks.find((c) => c.dataset.voice === name).checked);
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
   const state = {busy: false, result: null, scoreRequest: null, normalized: null, candidate: null,
-    page: 0, pageUrl: null, imageUrl: null, importText: null, importParts: [], importCandidate: null};
+    page: 0, pageUrl: null, imageUrl: null, imageFile: null, pdfFile: null, pdfCount: 0, importText: null, importParts: [], importCandidate: null};
   const major = ["C","G","D","A","E","B","F#","C#","F","Bb","Eb","Ab","Db","Gb","Cb"];
   const minor = ["A","E","B","F#","C#","G#","D#","A#","D","G","C","F","Bb","Eb","Ab"];
   for (const [names, mode] of [[major, "major"], [minor, "minor"]]) {
@@ -40,7 +40,15 @@
     octave.value = "4";
     convention.append(octave);
     $("source-octaves").append(convention);
-    editors.set(name, {input, group, octave, convention});
+    const aiConvention = document.createElement("label");
+    aiConvention.className = "reverse-field";
+    aiConvention.textContent = cap(name) + " source tonic octave";
+    const aiOctave = octave.cloneNode(true);
+    aiOctave.id = "ai-source-octave-" + name;
+    aiOctave.value = "4";
+    aiConvention.append(aiOctave);
+    $("ai-source-octaves").append(aiConvention);
+    editors.set(name, {input, group, octave, convention, aiOctave, aiConvention});
   }
 
   function status(id, message, error = false) {
@@ -55,6 +63,7 @@
       editors.get(name).group.hidden = !enabled;
       editors.get(name).input.disabled = !enabled;
       editors.get(name).convention.hidden = !enabled;
+      editors.get(name).aiConvention.hidden = !enabled;
       editors.get(name).octave.disabled = !enabled || !traditional;
       editors.get(name).input.placeholder = $("rhythm-format").value === "traditional" ?
         (name === "bass" ? "d,, : - | s,, : -" : "d : r | m : f") : "d:1 r:1 m:1 f:1";
@@ -83,7 +92,7 @@
     $("ai-review").hidden = true;
     $("ai-confirm").checked = false;
     $("ai-confirm-label").hidden = true;
-    $("apply-ai").hidden = true;
+    $("apply-ai").hidden = true; $("append-ai").hidden = true;
     status("ai-status", "");
     updateControls();
   }
@@ -94,7 +103,9 @@
     const b = state.busy;
     $("editor-fields").disabled = b;
     for (const id of ["render-score", "normalize-score", "load-example",
-                      "ai-file", "ai-measures", "ai-consent", "ai-confirm"]) $(id).disabled = b;
+                      "ai-file", "ai-measures", "ai-confirm", "ai-pdf-page", "ai-recovery", "ai-blank-rests", ...voices.map(name => "ai-source-octave-" + name)]) $(id).disabled = b;
+    $("ai-consent").disabled = b || !state.imageFile;
+    $("prepare-pdf-page").disabled = b || !state.pdfFile;
     $("apply-normalized").disabled = b || !state.normalized;
     $("import-file").disabled = b;
     $("inspect-parts").disabled = b || !$("import-file").files.length;
@@ -103,8 +114,9 @@
     $("apply-import").disabled = b || !state.importCandidate;
     $("download-staff-pdf").disabled = b || !state.scoreRequest;
     $("download-musicxml").disabled = b || !state.result;
-    $("recognize-image").disabled = b || hasPartialMeasures() || !$("ai-file").files.length || !$("ai-consent").checked;
+    $("recognize-image").disabled = b || hasPartialMeasures() || !state.imageFile || !$("ai-consent").checked;
     $("apply-ai").disabled = b || !state.candidate || !$("ai-confirm").checked;
+    $("append-ai").disabled = b || !state.candidate || !$("ai-confirm").checked || $("rhythm-format").value !== "explicit" || hasPartialMeasures();
     $("prev-page").disabled = b || state.page <= 0;
     $("next-page").disabled = b || !state.result || state.page >= state.result.page_count - 1;
     $("reverse-form").setAttribute("aria-busy", String(b));
@@ -419,17 +431,87 @@
   for (const id of ["key-signature", "time-signature", "rhythm-format", "blank-rests", ...voices.map(name => "source-octave-" + name)]) $(id).addEventListener("change", resetAI);
   for (const id of ["pickup-duration", "closing-duration"]) $(id).addEventListener("input", resetAI);
   for (const check of checks) check.addEventListener("change", resetAI);
-  $("ai-file").addEventListener("change", () => {
+  function clearSourceImage() {
     if (state.imageUrl) URL.revokeObjectURL(state.imageUrl);
-    $("ai-image").hidden = true; $("ai-image").removeAttribute("src"); state.imageUrl = null;
+    state.imageUrl = null; state.imageFile = null;
+    $("ai-image").hidden = true; $("ai-image").removeAttribute("src");
     $("ai-consent").checked = false;
     resetAI();
-    const image = $("ai-file").files[0];
-    if (image && ["image/png", "image/jpeg"].includes(image.type) && image.size <= 4 * 1024 * 1024) {
-      state.imageUrl = URL.createObjectURL(image);
-      $("ai-image").src = state.imageUrl; $("ai-image").hidden = false;
-    } else if (image) status("ai-status", "Choose a JPEG or PNG image up to 4 MiB.", true);
+  }
+  function showSourceImage(file) {
+    state.imageFile = file;
+    state.imageUrl = URL.createObjectURL(file);
+    $("ai-image").src = state.imageUrl; $("ai-image").hidden = false;
+  }
+  function recognitionConventions() {
+    return {
+      source_octaves: Object.fromEntries(activeVoices().map(name =>
+        [name, Number(editors.get(name).aiOctave.value)]).filter(([, octave]) => octave !== 4)),
+      blank_subdivisions_are_rests: $("ai-blank-rests").checked
+    };
+  }
+  $("ai-file").addEventListener("change", () => {
+    clearSourceImage();
+    state.pdfFile = null; state.pdfCount = 0;
+    $("ai-pdf-controls").hidden = true; $("ai-pdf-meta").textContent = "";
+    $("ai-pdf-page").value = "1"; $("ai-pdf-page").max = "64";
+    $("ai-recovery").checked = false;
+    const inherited = sourceConventions();
+    for (const name of voices) editors.get(name).aiOctave.value = String(inherited.source_octaves[name] ?? 4);
+    $("ai-blank-rests").checked = inherited.blank_subdivisions_are_rests;
+    const file = $("ai-file").files[0];
+    if (file && (file.type === "application/pdf" || /\.pdf$/i.test(file.name))) {
+      if (!file.size || file.size > 12 * 1024 * 1024) status("ai-status", "Choose a nonempty PDF up to 12 MiB.", true);
+      else { state.pdfFile = file; $("ai-pdf-controls").hidden = false; }
+    } else if (file && ["image/png", "image/jpeg"].includes(file.type) && file.size && file.size <= 4 * 1024 * 1024) {
+      showSourceImage(file);
+    } else if (file) status("ai-status", "Choose a PDF, JPEG or PNG within the size limits.", true);
     updateControls();
+  });
+  function invalidatePdfPage() {
+    clearSourceImage();
+    $("ai-pdf-meta").textContent = state.pdfCount ? state.pdfCount + " pages. Prepare the selected page before recognition." : "";
+    updateControls();
+  }
+  $("ai-pdf-page").addEventListener("input", invalidatePdfPage);
+  $("ai-recovery").addEventListener("change", invalidatePdfPage);
+  for (const id of ["ai-blank-rests", ...voices.map(name => "ai-source-octave-" + name)]) $(id).addEventListener("change", resetAI);
+  $("prepare-pdf-page").addEventListener("click", async () => {
+    if (state.busy || !state.pdfFile) return;
+    invalidatePdfPage();
+    const page = Number($("ai-pdf-page").value);
+    if (!Number.isInteger(page) || page < 1 || page > (state.pdfCount || 64)) {
+      status("ai-status", "Choose a valid PDF page.", true); return;
+    }
+    setBusy(true);
+    status("ai-status", "Preparing selected page without AI…");
+    try {
+      const data = new FormData();
+      data.append("file", state.pdfFile);
+      data.append("page_number", String(page));
+      data.append("allow_repaired", String($("ai-recovery").checked));
+      const result = await api("/prepare-pdf-page", data);
+      if (!Number.isInteger(result.page_count) || result.page_count < page || result.page_count > 64 ||
+          result.page_number !== page || !["image/png", "image/jpeg"].includes(result.mime_type) ||
+          !Number.isInteger(result.width) || result.width < 1 || result.width > 3000 ||
+          !Number.isInteger(result.height) || result.height < 1 || result.height > 3000 ||
+          typeof result.repaired_document !== "boolean" || (result.repaired_document && !$("ai-recovery").checked) ||
+          typeof result.image_base64 !== "string" || result.image_base64.length > 5592408) {
+        throw new Error("Backend returned invalid prepared-page data.");
+      }
+      const bytes = Uint8Array.from(atob(result.image_base64), char => char.charCodeAt(0));
+      if (!bytes.length || bytes.length > 4 * 1024 * 1024) throw new Error("Invalid prepared image size.");
+      const file = new File([bytes], "prepared-page-" + page + (result.mime_type === "image/png" ? ".png" : ".jpg"), {type: result.mime_type});
+      const bitmap = await createImageBitmap(file);
+      const valid = bitmap.width === result.width && bitmap.height === result.height;
+      bitmap.close();
+      if (!valid) throw new Error("Prepared image dimensions do not match.");
+      state.pdfCount = result.page_count; $("ai-pdf-page").max = String(result.page_count);
+      showSourceImage(file);
+      $("ai-pdf-meta").textContent = "Page " + page + " of " + result.page_count + (result.repaired_document ? " — Recovery preview: verify the original page count and content carefully; export a clean PDF if incomplete." : "");
+      status("ai-status", "Page prepared. Inspect the image before consenting to recognition.");
+    } catch (error) { status("ai-status", error.message, true); }
+    finally { setBusy(false); }
   });
   $("ai-measures").addEventListener("input", resetAI);
   $("ai-consent").addEventListener("change", updateControls);
@@ -438,7 +520,7 @@
     if (state.busy || hasPartialMeasures() || !$("ai-consent").checked) return;
     resetAI();
     try {
-      const file = $("ai-file").files[0];
+      const file = state.imageFile;
       if (!file || !["image/jpeg", "image/png"].includes(file.type) || file.size > 4 * 1024 * 1024) {
         throw new Error("Choose a JPEG or PNG image up to 4 MiB.");
       }
@@ -450,7 +532,7 @@
       data.append("file", file); data.append("key_signature", $("key-signature").value);
       data.append("time_signature", $("time-signature").value); data.append("voice_names", selected.join(","));
       data.append("expected_measures", String(count)); data.append("allow_ai", "true");
-      const conventions = sourceConventions();
+      const conventions = recognitionConventions();
       data.append("source_octaves", JSON.stringify(conventions.source_octaves));
       data.append("blank_subdivisions_are_rests", String(conventions.blank_subdivisions_are_rests));
       setBusy(true); status("ai-status", "Recognizing uploaded notation. A billed request may be used…");
@@ -475,7 +557,7 @@
       }
       state.candidate = result.candidate || null;
       $("ai-review").hidden = false;
-      $("ai-confirm-label").hidden = !state.candidate; $("apply-ai").hidden = !state.candidate;
+      $("ai-confirm-label").hidden = !state.candidate; $("apply-ai").hidden = !state.candidate; $("append-ai").hidden = !state.candidate;
       status("ai-status", state.candidate ? "Review the draft before copying it into the editor." :
         "Some readings require correction. Enter corrected notation manually; no score was generated.");
     } catch (error) { status("ai-status", error.message, true); }
@@ -484,7 +566,35 @@
   $("apply-ai").addEventListener("click", () => {
     if (state.busy || !state.candidate || !$("ai-confirm").checked) return;
     useRequest({...state.candidate, title: $("score-title").value.trim()});
+    $("ai-consent").checked = false;
     resetAI(); status("editor-status", "Reviewed AI events copied to the editor. Edit if needed and engrave explicitly.");
+  });
+
+  $("append-ai").addEventListener("click", async () => {
+    if (state.busy || !state.candidate || !$("ai-confirm").checked) return;
+    try {
+      const request = buildRequest(), candidate = state.candidate;
+      if (request.rhythm_format !== "explicit" || request.pickup_duration || request.closing_duration ||
+          request.key_signature !== candidate.key_signature || request.time_signature !== candidate.time_signature ||
+          request.voices.length !== candidate.voices.length ||
+          request.voices.some(v => !candidate.voices.some(p => p.name === v.name))) {
+        throw new Error("Append requires an explicit full-measure score with matching key, meter and voices.");
+      }
+      if (request.voices[0].measures.length + candidate.voices[0].measures.length > 64) throw new Error("The combined score would exceed 64 measures per voice.");
+      setBusy(true);
+      // Validate both the existing score and the combined score independently;
+      // an unresolved tie at the existing boundary cannot be bridged silently.
+      await api("/normalize", request);
+      const combined = {...request, voices: request.voices.map(v => ({
+        name: v.name, measures: [...v.measures, ...candidate.voices.find(p => p.name === v.name).measures]
+      }))};
+      const result = await api("/normalize", combined);
+      validateImported(result, Object.fromEntries(activeVoices().map(name => [name, name])));
+      useRequest(result);
+      $("ai-consent").checked = false; resetAI();
+      status("editor-status", "Reviewed page appended. Check page order and engrave explicitly.");
+    } catch (error) { status("ai-status", error.message, true); }
+    finally { setBusy(false); }
   });
 
   updateVoices(); updateControls();
