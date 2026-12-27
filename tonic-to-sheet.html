@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Tonic to Staff · Sheet2Tonic</title>
   <link rel="stylesheet" href="/assets/styles.css?v=3">
-  <link rel="stylesheet" href="/assets/tonic-workspace.css?v=1">
+  <link rel="stylesheet" href="/assets/tonic-workspace.css?v=2">
 </head>
 <body>
   <header class="mast shell reverse-mast">
@@ -19,13 +19,34 @@
     <div class="reverse-heading">
       <div>
         <h1>Tonic to <strong>staff notation.</strong></h1>
-        <p>Enter your tonic sol-fa, review the engraved score and export it.</p>
+        <p>Enter tonic sol-fa or import a supported MusicXML score, then review and export the engraved staff.</p>
       </div>
       <button type="button" id="load-example" class="btn btn-secondary">Load example</button>
     </div>
     <div class="reverse-grid">
       <section class="reverse-card reverse-editor" aria-labelledby="editor-title">
         <h2 id="editor-title">Score editor</h2>
+        <details class="reverse-ai reverse-import" id="exact-import">
+          <summary>Import MusicXML (exact tonic events)</summary>
+          <p class="reverse-hint">Use one UTF-8 .musicxml or .xml file up to 2 MiB with separate monophonic parts. Shared staves, ties, pickups, lyrics, repeats, tuplets and changing signatures are not supported. The score is sent to the Sheet2Tonic backend, not OpenAI.</p>
+          <label class="reverse-field">Staff notation file
+            <input id="import-file" class="text-input" type="file" accept=".musicxml,.xml,application/vnd.recordare.musicxml+xml,application/xml,text/xml">
+          </label>
+          <button id="inspect-parts" type="button" class="btn btn-secondary" disabled>Inspect parts</button>
+          <div id="import-mapping" hidden>
+            <h3>Assign vocal parts</h3>
+            <p class="reverse-hint">Confirm a unique role for every part. Inspection identifies labels only; conversion checks the musical events.</p>
+            <div id="import-parts"></div>
+            <button id="convert-import" type="button" class="btn btn-secondary" disabled>Review imported tonic events</button>
+          </div>
+          <p id="import-status" class="reverse-status" role="status" aria-live="polite"></p>
+          <div id="import-review" hidden>
+            <h3>Imported tonic events</h3>
+            <p id="import-meta" class="reverse-hint"></p>
+            <pre id="import-events"></pre>
+            <button id="apply-import" type="button" class="btn btn-secondary" disabled>Replace editor with imported events</button>
+          </div>
+        </details>
         <form id="reverse-form" novalidate>
           <fieldset id="editor-fields">
             <label class="reverse-field">Title (optional)
@@ -137,6 +158,6 @@
     </div>
   </main>
   <script src="/config.js" defer></script>
-  <script src="/assets/tonic-workspace.js?v=1" defer></script>
+  <script src="/assets/tonic-workspace.js?v=2" defer></script>
 </body>
 </html>
