@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tonic to Staff · Sheet2Tonic</title>
+  <link rel="stylesheet" href="/assets/styles.css?v=3">
+  <link rel="stylesheet" href="/assets/tonic-workspace.css?v=1">
+</head>
+<body>
+  <header class="mast shell reverse-mast">
+    <a class="brand reverse-brand" href="/">Sheet2Tonic</a>
+    <nav aria-label="Converter modes">
+      <a href="/">Staff to tonic</a>
+      <a href="/tonic-to-sheet.html" aria-current="page">Tonic to staff</a>
+    </nav>
+  </header>
+  <main class="shell reverse-workspace">
+    <div class="reverse-heading">
+      <div>
+        <h1>Tonic to <strong>staff notation.</strong></h1>
+        <p>Enter your tonic sol-fa, review the engraved score and export it.</p>
+      </div>
+      <button type="button" id="load-example" class="btn btn-secondary">Load example</button>
+    </div>
+    <div class="reverse-grid">
+      <section class="reverse-card reverse-editor" aria-labelledby="editor-title">
+        <h2 id="editor-title">Score editor</h2>
+        <form id="reverse-form" novalidate>
+          <fieldset id="editor-fields">
+            <label class="reverse-field">Title (optional)
+              <input id="score-title" type="text" class="text-input" maxlength="160" placeholder="Untitled score">
+            </label>
+            <div class="reverse-settings">
+              <label class="reverse-field">Key
+                <select id="key-signature" class="text-input"></select>
+              </label>
+              <label class="reverse-field">Time signature
+                <select id="time-signature" class="text-input"></select>
+              </label>
+            </div>
+            <label class="reverse-field">Rhythm format
+              <select id="rhythm-format" class="text-input">
+                <option value="traditional">Traditional tonic sol-fa</option>
+                <option value="explicit">Explicit durations</option>
+              </select>
+            </label>
+            <p id="rhythm-hint" class="reverse-hint"></p>
+            <div class="reverse-voices" role="group" aria-label="Voices">
+              <label><input type="checkbox" data-voice="soprano" checked> Soprano</label>
+              <label><input type="checkbox" data-voice="alto"> Alto</label>
+              <label><input type="checkbox" data-voice="tenor"> Tenor</label>
+              <label><input type="checkbox" data-voice="bass"> Bass</label>
+            </div>
+            <p class="reverse-hint">Enter one complete measure per line for each selected voice. All selected voices must have the same number of measures.</p>
+            <div id="voice-editors"></div>
+          </fieldset>
+          <div class="reverse-actions">
+            <button id="render-score" class="btn btn-primary" type="submit">Engrave staff score</button>
+            <button id="normalize-score" class="btn btn-secondary" type="button">Review explicit events</button>
+          </div>
+        </form>
+        <div id="normalize-result" hidden class="reverse-normalized">
+          <h3>Validated events</h3>
+          <pre id="normalize-text"></pre>
+          <button id="apply-normalized" class="btn btn-secondary" type="button">Use explicit events in editor</button>
+        </div>
+        <p id="editor-status" class="reverse-status" role="status" aria-live="polite"></p>
+        <details class="reverse-ai">
+          <summary>Recognize a tonic image with AI (experimental)</summary>
+          <p class="reverse-hint">One JPEG or PNG, up to 4 MiB. Set the key, meter and voices above before recognition. Review all notes, rhythms and octaves against the source; nothing is converted automatically.</p>
+          <label class="reverse-field">Source image
+            <input id="ai-file" class="text-input" type="file" accept="image/png,image/jpeg">
+          </label>
+          <img id="ai-image" alt="Uploaded tonic notation for comparison" hidden>
+          <label class="reverse-field">Measures per voice (1–16)
+            <input type="number" id="ai-measures" class="text-input" min="1" max="16" value="1">
+          </label>
+          <label class="reverse-consent">
+            <input type="checkbox" id="ai-consent">
+            <span>I agree to send this image to OpenAI for recognition. This may use a billed API request.</span>
+          </label>
+          <button id="recognize-image" type="button" class="btn btn-secondary" disabled>Recognize image</button>
+          <p id="ai-status" role="status" aria-live="polite" class="reverse-status"></p>
+          <div id="ai-review" hidden>
+            <h3>Recognition draft</h3>
+            <p class="reverse-hint">Compare the draft with the original image. Unreadable or mismatched measures must be corrected manually in the editor.</p>
+            <ul id="ai-issues"></ul>
+            <pre id="ai-draft"></pre>
+            <label id="ai-confirm-label" class="reverse-consent" hidden>
+              <input type="checkbox" id="ai-confirm">
+              <span>I have checked the draft against the original image.</span>
+            </label>
+            <button id="apply-ai" type="button" class="btn btn-secondary" hidden disabled>Copy reviewed events to editor</button>
+          </div>
+        </details>
+      </section>
+      <section class="reverse-card reverse-preview" aria-labelledby="preview-title">
+        <header class="preview-heading">
+          <div>
+            <h2 id="preview-title">Staff preview</h2>
+            <p id="preview-meta" class="reverse-hint">Your engraved score will appear here.</p>
+          </div>
+          <div id="page-controls" hidden>
+            <button id="prev-page" aria-label="Previous page" class="btn btn-ghost" type="button">←</button>
+            <span id="page-label" aria-live="polite"></span>
+            <button id="next-page" aria-label="Next page" class="btn btn-ghost" type="button">→</button>
+          </div>
+        </header>
+        <div id="zoom-controls" class="reverse-zoom" hidden>
+          <label for="score-zoom">Preview zoom</label>
+          <select id="score-zoom" class="text-input">
+            <option value="100">Fit width</option>
+            <option value="150">150%</option>
+            <option value="200">200%</option>
+            <option value="300">300%</option>
+          </select>
+        </div>
+        <div id="score-viewport" class="score-viewport">
+          <div id="score-placeholder">
+            <svg aria-hidden="true" viewBox="0 0 100 72" width="100" height="72" fill="none" stroke="currentColor">
+              <rect x="18" y="4" width="64" height="64" rx="3" stroke-width="1.4"/>
+              <path d="M28 23h44M28 30h44M28 37h44M28 44h44M28 51h44" stroke-width="1"/>
+              <ellipse cx="43" cy="44" rx="4.5" ry="3.2" fill="currentColor"/><path d="M47 44V25" stroke-width="2"/>
+              <ellipse cx="60" cy="37" rx="4.5" ry="3.2" fill="currentColor"/><path d="M64 37V18" stroke-width="2"/>
+            </svg>
+            <p>Enter notation and engrave to preview your score.</p>
+          </div>
+          <img id="score-page" alt="Engraved staff score" hidden>
+        </div>
+        <footer class="reverse-actions">
+          <button id="download-staff-pdf" type="button" class="btn btn-primary" disabled>Download PDF</button>
+          <button id="download-musicxml" type="button" class="btn btn-secondary" disabled>MusicXML</button>
+        </footer>
+        <p id="preview-status" class="reverse-status" aria-live="polite" role="status"></p>
+      </section>
+    </div>
+  </main>
+  <script src="/config.js" defer></script>
+  <script src="/assets/tonic-workspace.js?v=1" defer></script>
+</body>
+</html>
