@@ -29,7 +29,7 @@ def shared_staff_xml(text):
         root.remove(part)
     combined = ET.SubElement(root, "part", id="choir")
     for index, source_measure in enumerate(parts[0].findall("measure")):
-        measure = ET.SubElement(combined, "measure", number=source_measure.get("number"))
+        measure = ET.SubElement(combined, "measure", dict(source_measure.attrib))
         source_attributes = source_measure.find("attributes")
         if source_attributes is not None:
             attributes = deepcopy(source_attributes)
@@ -202,6 +202,46 @@ def main():
         with page.expect_download(timeout=45000) as tied_pdf:
             page.locator("#download-staff-pdf").click()
         assert Path(tied_pdf.value.path()).read_bytes().startswith(b"%PDF")
+        # Fractional pickup and complementary closing bar, in all four lanes.
+        page.locator("#pickup-duration").fill("0.5")
+        page.locator("#closing-duration").fill("3.5")
+        page.locator("#voice-soprano").fill("d:1/2~\nd:1/2 R:1/2 r:1 m:2\nf:3/2 s:2")
+        for role in ("alto", "tenor", "bass"):
+            page.locator("#voice-" + role).fill("R:1/2\nR:4\nR:7/2")
+        page.locator("#normalize-score").click()
+        expect(page.locator("#normalize-result")).to_be_visible(timeout=45000)
+        expect(page.locator("#normalize-text")).to_contain_text("Pickup: 1/2")
+        page.locator("#apply-normalized").click()
+        expect(page.locator("#pickup-duration")).to_have_value("1/2")
+        expect(page.locator("#closing-duration")).to_have_value("7/2")
+        page.locator("#render-score").click()
+        expect(page.locator("#score-page")).to_be_visible(timeout=45000)
+        with page.expect_download() as pickup_download:
+            page.locator("#download-musicxml").click()
+        pickup_xml = Path(pickup_download.value.path()).read_text()
+        pickup_root = ET.fromstring(pickup_xml)
+        assert [(m.get("number"), m.get("implicit")) for m in pickup_root.findall("part/measure")[:3]] == [
+            ("0", "yes"), ("1", None), ("2", "yes")]
+        page.locator("#import-file").set_input_files({
+            "name":"shared-pickup.musicxml", "mimeType":"application/xml",
+            "buffer":shared_staff_xml(pickup_xml),
+        })
+        page.locator("#inspect-parts").click()
+        expect(page.locator("#import-mapping")).to_be_visible(timeout=45000)
+        for i, role in enumerate(("soprano", "alto", "tenor", "bass")):
+            mapping.nth(i).select_option(role)
+        page.locator("#convert-import").click()
+        expect(page.locator("#import-review")).to_be_visible(timeout=45000)
+        expect(page.locator("#import-events")).to_contain_text("Closing: 7/2")
+        expect(page.locator("#score-page")).to_be_visible()
+        page.locator("#apply-import").click()
+        expect(page.locator("#pickup-duration")).to_have_value("1/2")
+        expect(page.locator("#closing-duration")).to_have_value("7/2")
+        page.locator("#render-score").click()
+        expect(page.locator("#score-page")).to_be_visible(timeout=45000)
+        with page.expect_download() as pickup_roundtrip:
+            page.locator("#download-musicxml").click()
+        assert ET.tostring(ET.fromstring(Path(pickup_roundtrip.value.path()).read_text())) == ET.tostring(pickup_root)
         # An unmatched tie must not overwrite the editor.
         ET.SubElement(source.find(".//note"), "tie", type="start")
         page.locator("#import-file").set_input_files({"name":"unsupported.xml", "mimeType":"application/xml", "buffer":ET.tostring(source)})
@@ -242,6 +282,11 @@ def main():
             "buffer": base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j9xkAAAAASUVORK5CYII=")})
         expect(page.locator("#recognize-image")).to_be_disabled()
         page.locator("#ai-consent").check()
+        # AI image recognition does not yet accept partial measure metadata.
+        expect(page.locator("#recognize-image")).to_be_disabled()
+        page.locator("#pickup-duration").fill("")
+        page.locator("#closing-duration").fill("")
+        page.locator("#ai-consent").check()
         page.locator("#recognize-image").click()
         expect(page.locator("#ai-review")).to_be_visible()
         expect(page.locator("#apply-ai")).to_be_disabled()
@@ -265,7 +310,7 @@ def main():
         if os.getenv("SMOKE_MOBILE_SCREENSHOT"):
             page.screenshot(path=os.environ["SMOKE_MOBILE_SCREENSHOT"], full_page=True)
         browser.close()
-    print("Reverse workspace smoke test passed: editing, normalization, engraving, downloads, exact separate/shared-staff MusicXML import and tied-note round trip, rejection, simulated AI review and mobile zoom.")
+    print("Reverse workspace smoke test passed: editing, normalization, engraving, downloads, exact separate/shared-staff MusicXML import and tied-note and pickup round trip, rejection, simulated AI review and mobile zoom.")
 
 
 if __name__ == "__main__":
