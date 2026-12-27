@@ -256,7 +256,7 @@
       updateControls(); return;
     }
     try {
-      setBusy(true); status("import-status", "Inspecting part names…");
+      setBusy(true); status("import-status", "Inspecting vocal lines…");
       let xml;
       try { xml = new TextDecoder("utf-8", {fatal: true}).decode(await file.arrayBuffer()); }
       catch (_) { throw new Error("Choose a valid UTF-8 MusicXML file."); }
@@ -272,13 +272,13 @@
         for (const voice of voices) select.add(new Option(cap(voice), voice));
         select.value = part.suggested_voice || "";
         select.addEventListener("change", () => {
-          clearImportReview(); status("import-status", importMapping() ? "Ready to validate." : "Choose a unique voice for every part.");
+          clearImportReview(); status("import-status", importMapping() ? "Ready to validate." : "Choose a unique role for every vocal line.");
           updateControls();
         });
         label.append(select); $("import-parts").append(label);
       }
       $("import-mapping").hidden = false;
-      status("import-status", "Review each part assignment before converting.");
+      status("import-status", "Review each vocal line assignment before converting.");
     } catch (error) { clearImportParts(); status("import-status", error.message, true); }
     finally { setBusy(false); }
   });
