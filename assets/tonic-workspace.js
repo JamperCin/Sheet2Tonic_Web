@@ -8,7 +8,7 @@
   const activeVoices = () => voices.filter((name) => checks.find((c) => c.dataset.voice === name).checked);
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
   const state = {busy: false, result: null, scoreRequest: null, normalized: null, candidate: null,
-    page: 0, pageUrl: null, imageUrl: null};
+    page: 0, pageUrl: null, imageUrl: null, importText: null, importParts: [], importCandidate: null};
   const major = ["C","G","D","A","E","B","F#","C#","F","Bb","Eb","Ab","Db","Gb","Cb"];
   const minor = ["A","E","B","F#","C#","G#","D#","A#","D","G","C","F","Bb","Eb","Ab"];
   for (const [names, mode] of [[major, "major"], [minor, "minor"]]) {
@@ -79,6 +79,11 @@
     for (const id of ["render-score", "normalize-score", "load-example",
                       "ai-file", "ai-measures", "ai-consent", "ai-confirm"]) $(id).disabled = b;
     $("apply-normalized").disabled = b || !state.normalized;
+    $("import-file").disabled = b;
+    $("inspect-parts").disabled = b || !$("import-file").files.length;
+    for (const select of $("import-parts").querySelectorAll("select")) select.disabled = b;
+    $("convert-import").disabled = b || !importMapping();
+    $("apply-import").disabled = b || !state.importCandidate;
     $("download-staff-pdf").disabled = b || !state.scoreRequest;
     $("download-musicxml").disabled = b || !state.result;
     $("recognize-image").disabled = b || !$("ai-file").files.length || !$("ai-consent").checked;
@@ -127,7 +132,7 @@
   function apiURL(path) {
     const origin = window.SHEET2TONIC_API_ORIGIN;
     if (!origin) throw new Error("Backend URL is not configured. Build the web app with API_ORIGIN.");
-    return new URL("/api/v1/tonic-to-sheet" + path, origin).href;
+    return new URL(path.startsWith("/sheet-to-tonic/") ? "/api/v1" + path : "/api/v1/tonic-to-sheet" + path, origin).href;
   }
   async function api(path, request, format = "json") {
     const controller = new AbortController();
@@ -189,6 +194,119 @@
     return request.voices.map((v) => cap(v.name) + "\n" +
       v.measures.map((m, i) => (i + 1) + ". " + m).join("\n")).join("\n\n");
   }
+
+  function importMapping() {
+    if (!state.importText || !state.importParts.length) return null;
+    const selects = [...$("import-parts").querySelectorAll("select")];
+    const values = selects.map((select) => select.value);
+    if (selects.length !== state.importParts.length || values.some((v) => !voices.includes(v)) ||
+        new Set(values).size !== values.length) return null;
+    return Object.fromEntries(state.importParts.map((part, index) => [part.id, values[index]]));
+  }
+  function clearImportReview() {
+    state.importCandidate = null;
+    $("import-review").hidden = true;
+    $("import-events").textContent = "";
+    $("import-meta").textContent = "";
+  }
+  function clearImportParts() {
+    state.importText = null; state.importParts = [];
+    clearImportReview();
+    $("import-parts").replaceChildren();
+    $("import-mapping").hidden = true;
+  }
+  function inspectResponse(response) {
+    const parts = response?.parts;
+    if (!Array.isArray(parts) || !parts.length || parts.length > 4 ||
+        parts.some((p) => !p || typeof p.id !== "string" || !p.id.trim() || p.id.length > 128 ||
+          typeof p.name !== "string" || p.name.length > 160 ||
+          (p.suggested_voice !== null && !voices.includes(p.suggested_voice))) ||
+        new Set(parts.map((p) => p.id)).size !== parts.length) {
+      throw new Error("Backend returned invalid part data.");
+    }
+    return parts;
+  }
+  function validateImported(request, mapping) {
+    const roles = Object.values(mapping);
+    const allowedKey = [...$("key-signature").options].some((o) => o.value === request?.key_signature);
+    const allowedMeter = [...$("time-signature").options].some((o) => o.value === request?.time_signature);
+    if (!request || request.rhythm_format !== "explicit" || !allowedKey || !allowedMeter ||
+        typeof request.title !== "string" || request.title.length > 160 ||
+        !Array.isArray(request.voices) || request.voices.length !== roles.length ||
+        request.voices.some((p) => !p || !roles.includes(p.name) || !Array.isArray(p.measures) ||
+          !p.measures.length || p.measures.length > 64 || p.measures.some((bar) =>
+            typeof bar !== "string" || !bar.trim() || bar.length > 2048 || /[\r\n]/.test(bar))) ||
+        new Set(request.voices.map((p) => p.name)).size !== roles.length ||
+        request.voices.some((p) => p.measures.length !== request.voices[0].measures.length)) {
+      throw new Error("Backend returned invalid imported events.");
+    }
+    return request;
+  }
+  $("import-file").addEventListener("change", () => {
+    clearImportParts();
+    status("import-status", "");
+    updateControls();
+  });
+  $("inspect-parts").addEventListener("click", async () => {
+    if (state.busy) return;
+    clearImportParts();
+    const file = $("import-file").files[0];
+    if (!file || !/\.(musicxml|xml)$/i.test(file.name) || !file.size || file.size > 2 * 1024 * 1024) {
+      status("import-status", "Choose a nonempty .musicxml or .xml file up to 2 MiB.", true);
+      updateControls(); return;
+    }
+    try {
+      setBusy(true); status("import-status", "Inspecting part names…");
+      let xml;
+      try { xml = new TextDecoder("utf-8", {fatal: true}).decode(await file.arrayBuffer()); }
+      catch (_) { throw new Error("Choose a valid UTF-8 MusicXML file."); }
+      const parts = inspectResponse(await api("/sheet-to-tonic/inspect", {musicxml_text: xml}));
+      state.importText = xml; state.importParts = parts;
+      for (const part of parts) {
+        const label = document.createElement("label");
+        label.className = "reverse-field";
+        label.textContent = (part.name || "Unnamed part") + " (" + part.id + ")";
+        const select = document.createElement("select");
+        select.className = "text-input";
+        select.add(new Option("Choose a voice", ""));
+        for (const voice of voices) select.add(new Option(cap(voice), voice));
+        select.value = part.suggested_voice || "";
+        select.addEventListener("change", () => {
+          clearImportReview(); status("import-status", importMapping() ? "Ready to validate." : "Choose a unique voice for every part.");
+          updateControls();
+        });
+        label.append(select); $("import-parts").append(label);
+      }
+      $("import-mapping").hidden = false;
+      status("import-status", "Review each part assignment before converting.");
+    } catch (error) { clearImportParts(); status("import-status", error.message, true); }
+    finally { setBusy(false); }
+  });
+  $("convert-import").addEventListener("click", async () => {
+    const mapping = importMapping();
+    if (state.busy || !mapping) return;
+    clearImportReview();
+    try {
+      setBusy(true); status("import-status", "Validating exact musical events…");
+      const request = validateImported(await api("/sheet-to-tonic/structured", {
+        musicxml_text: state.importText, part_voices: mapping
+      }), mapping);
+      state.importCandidate = request;
+      $("import-meta").textContent = `${request.title || "Untitled score"} · ${request.key_signature} · ${request.time_signature}`;
+      $("import-events").textContent = formatEvents(request);
+      $("import-review").hidden = false;
+      status("import-status", "Review the exact events. Your existing editor has not changed.");
+    } catch (error) { status("import-status", error.message, true); }
+    finally { setBusy(false); }
+  });
+  $("apply-import").addEventListener("click", () => {
+    if (state.busy || !state.importCandidate) return;
+    const request = state.importCandidate;
+    useRequest(request); resetAI(); clearImportReview();
+    status("import-status", "Imported events copied to the editor. Engrave to preview.");
+    status("editor-status", "Imported MusicXML events are ready for editing or engraving.");
+    updateControls();
+  });
 
   $("reverse-form").addEventListener("submit", async (event) => {
     event.preventDefault();
