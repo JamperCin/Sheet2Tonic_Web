@@ -124,6 +124,12 @@
             <label class="reverse-consent"><input type="checkbox" id="ai-recovery">
               <span>Allow a recovery preview if the PDF has structural damage.</span>
             </label>
+            <div id="ai-suggestions" hidden>
+              <label class="reverse-field">Suggested score region
+                <select id="ai-suggested-region" class="text-input"><option value="">Choose a region</option></select>
+              </label>
+              <p class="reverse-hint">Based on printed frame boundaries, not recognized notes or voices. Check that every intended voice and complete measure is included, then prepare the region.</p>
+            </div>
             <label class="reverse-consent"><input id="ai-region-enabled" type="checkbox"><span>Prepare only a region of this page</span></label>
             <div id="ai-region-controls" hidden>
               <p class="reverse-hint">Select complete measures, including every selected voice. Drag on the full-page guide, or set edges as percentages from its top left.</p>
