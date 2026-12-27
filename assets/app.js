@@ -64,6 +64,7 @@ let latestFilename = "conversion";
 let activeJobId = null;
 let progressHistory = [];
 let originalMusicXmlText = "";
+let originalChecks = null;
 let renderedMusicXmlText = "";
 let scorePreviewRenderer = null;
 let playbackContext = null;
@@ -143,6 +144,8 @@ function formatAnalysisRoute(value) {
 }
 
 function openWorkspaceModal() {
+  document.getElementById("lyric-open").hidden = !isPdfFile(latestFilename) ||
+    !["127.0.0.1", "localhost"].includes(new URL(API_BASE).hostname);
   appLayout.classList.add("hidden");
   workspaceScreen.classList.remove("hidden");
 }
@@ -581,42 +584,75 @@ function backToConverter() {
   closeWorkspaceModal();
 }
 
-function choirRows(layout) {
-  const rows = [];
-  let row = [], bars = 0;
-  layout.forEach((measure, index) => {
-    const pickup = ["", "0"].includes(String(measure.number ?? "").trim());
-    row.push({ ...measure, _index: index, units: pickup ? 0.25 : 1 });
-    if (!pickup) bars++;
-    if (bars === 4 || row.length === 5) {
-      rows.push(row);
-      row = [];
-      bars = 0;
+let layoutVersion = 0;
+let cachedLayout = null;
+
+async function renderTonicLayoutWorkspace() {
+  const version = ++layoutVersion;
+  let plan;
+  if (choirMode.checked && currentTonicLayout.length) {
+    const {tonic_font_size, lyric_font_size} = currentTonicRenderOptions;
+    const body = JSON.stringify({
+      key_signature: latestResult?.key_signature || "", solfa_text:"",
+      measure_layout: currentTonicLayout, render_options:{tonic_font_size, lyric_font_size}
+    });
+    try {
+      if (cachedLayout?.body === body) plan = cachedLayout.plan;
+      else {
+        const res = await fetch(API_BASE+"/choir-layout", {
+          method:"POST", headers:{"Content-Type":"application/json"}, body,
+          signal:AbortSignal.timeout(10000)
+        });
+        if (!res.ok) throw Error();
+        plan = await res.json();
+        if (version !== layoutVersion) return;
+        cachedLayout = {body, plan};
+      }
+    } catch {
+      if (version !== layoutVersion) return;
     }
-  });
-  if (row.length) rows.push(row);
-  return rows;
-}
-
-function renderTonicLayoutWorkspace() {
+    document.getElementById("choir-count-label").textContent = plan
+      ? "Automatic layout · "+plan.count+" numbered measures per full row, based on notes and lyrics."
+      : "Automatic preview unavailable. Export will calculate the layout.";
+  }
+  const active = tonicLayoutGrid.contains(document.activeElement) ? document.activeElement : null;
   tonicLayoutGrid.innerHTML = "";
-
   if (!currentTonicLayout.length) {
     tonicLayoutStatus.textContent = "No tonic layout is available yet. Process MusicXML first.";
     openTonicWorkspaceBtn.disabled = true;
     return;
   }
 
-  const choir = choirMode.checked;
+  const concerns = new Map();
+  for (const warning of latestResult?.score_checks?.warnings || []) {
+    const match = /^Bar (.+?) — (.+)$/.exec(warning);
+    if (match) concerns.set(match[1],match[2]);
+  }
+  if (latestResult?.musicxml_text?.includes("sheet2tonic-uncertain-lyrics")) {
+    const xml = new DOMParser().parseFromString(latestResult.musicxml_text,"application/xml");
+    const measures = xml.querySelector("part")?.querySelectorAll("measure");
+    const hints = xml.querySelector('miscellaneous-field[name="sheet2tonic-uncertain-lyrics"]');
+    for (const index of hints?.textContent.trim().split(/\s+/) || []) {
+      const number = measures?.[index]?.getAttribute("number");
+      if (number) concerns.set(number,[concerns.get(number),"check scanned lyrics"].filter(Boolean).join(", "));
+    }
+  }
+  const choir = Boolean(plan);
   const indexed = currentTonicLayout.map((cell, _index) => ({ ...cell, _index }));
-  const rows = choir ? choirRows(indexed) : groupMeasureLayoutByMusicXml(indexed, musicxmlEditor.value.trim() || latestResult?.musicxml_text || "");
+  const rows = choir ? plan.rows.map(({start,widths}) =>
+    widths.map((units,i)=>({...indexed[start+i],units}))) : groupMeasureLayoutByMusicXml(indexed, musicxmlEditor.value.trim() || latestResult?.musicxml_text || "");
   const fixedColumns = Math.max(...rows.map(row => row.length), 1);
-  const rowsPerPage = choir ? 7 : 4;
   const pages = [];
-  for (let index = 0; index < rows.length; index += rowsPerPage) {
-    pages.push(rows.slice(index, index + rowsPerPage));
+  for (let index = 0; index < rows.length;) {
+    const capacity = choir ? (index === 0 ? 7 : 8) : 4;
+    pages.push(rows.slice(index, index + capacity));
+    index += capacity;
   }
   tonicLayoutStatus.textContent = `Editable tonic layout ready. ${currentTonicLayout.length} measure${currentTonicLayout.length === 1 ? "" : "s"} arranged across ${rows.length} row${rows.length === 1 ? "" : "s"}.`;
+  if (latestResult?.score_checks?.warnings?.length) {
+    tonicLayoutStatus.textContent += " " + latestResult.score_checks.warnings.length + " checks need review. See the score workspace.";
+  }
+  if (latestResult?.lyric_review) tonicLayoutStatus.textContent += " " + latestResult.lyric_review;
   openTonicWorkspaceBtn.disabled = false;
 
   pages.forEach((pageRows, pageIndex) => {
@@ -654,7 +690,7 @@ function renderTonicLayoutWorkspace() {
     rightMeta.textContent = currentTonicRenderOptions.composer || "";
     meta.appendChild(rightMeta);
     header.appendChild(meta);
-    page.appendChild(header);
+    if (pageIndex === 0) page.appendChild(header);
 
     const body = document.createElement("div");
     body.className = "tonic-page-body";
@@ -666,7 +702,7 @@ function renderTonicLayoutWorkspace() {
       row.style.gridTemplateColumns = `repeat(${columns}, minmax(0, 1fr))`;
       if (choir) {
         const units = rowMeasures.reduce((sum, cell) => sum + cell.units, 0);
-        row.style.width = `${Math.min(100, units * 25)}%`;
+        row.style.width = `${Math.min(100, units * 100 / 520)}%`;
         row.style.gridTemplateColumns = rowMeasures.map(cell => `minmax(0, ${cell.units}fr)`).join(" ");
         if (rowMeasures.at(-1)._index === indexed.length - 1) row.classList.add("final-system");
       }
@@ -685,6 +721,11 @@ function renderTonicLayoutWorkspace() {
         const number = document.createElement("div");
         number.className = "tonic-cell-number";
         number.textContent = measure.number;
+        if (concerns.has(String(measure.number))) {
+          cell.classList.add("needs-review");
+          cell.title = concerns.get(String(measure.number));
+          number.setAttribute("aria-label","Bar "+measure.number+" · "+cell.title);
+        }
         cell.appendChild(number);
 
         const lines = [
@@ -725,14 +766,14 @@ function renderTonicLayoutWorkspace() {
     copyright.style.fontSize = `${currentTonicRenderOptions.copyright_font_size}px`;
     footer.appendChild(copyright);
 
-    const pageNumber = document.createElement("div");
-    pageNumber.className = "tonic-page-footer-right";
-    pageNumber.textContent = pages.length > 1 ? String(pageIndex + 1) : "";
-    footer.appendChild(pageNumber);
-
     page.appendChild(footer);
     tonicLayoutGrid.appendChild(page);
   });
+  if (active?.dataset.field) {
+    const input = tonicLayoutGrid.querySelector('[data-measure-index="'+active.dataset.measureIndex+'"][data-field="'+active.dataset.field+'"]');
+    input?.focus({preventScroll:true});
+    input?.setSelectionRange(active.selectionStart,active.selectionEnd);
+  }
 }
 
 function solfaTextFromLayout(layout) {
@@ -745,7 +786,14 @@ function solfaTextFromLayout(layout) {
   return measureText.length ? `| ${measureText.join(" | ")} |` : "(empty)";
 }
 
+const autoLyrics=document.getElementById("automatic-lyrics");
+const autoStatus=document.getElementById("automatic-status");
+const skipReview=document.getElementById("skip-review");
+const localReview=["127.0.0.1","localhost"].includes(new URL(API_BASE).hostname);
 function setSelectedFile(file) {
+  autoLyrics.checked=false;
+  document.getElementById("allow-ai").checked=false;
+  document.getElementById("automatic-option").hidden=!localReview||!file||!isPdfFile(file.name);
   if (!file) {
     document.querySelector("#options").hidden = true;
     dropzone.querySelector("span").textContent = "Choose a score";
@@ -769,11 +817,47 @@ function choirExportOptions() {
 }
 
 choirMode.addEventListener("change", () => {
+  document.getElementById("choir-count-label").hidden = !choirMode.checked;
   document.getElementById("choir-verses").hidden = !choirMode.checked;
   renderTonicLayoutWorkspace();
 });
 
+const pickupAfter = document.getElementById("pickup-after");
+const relativeLower = document.getElementById("relative-lower");
+
+function showScoreChecks(report) {
+  const section = document.getElementById("score-checks");
+  section.hidden = !report;
+  if (!report) return;
+  const selected = pickupAfter.value;
+  const counts = report.measures ? `${report.timing_passed} of ${report.measures} bars passed timing checks`
+    : "Timing unavailable";
+  document.getElementById("check-summary").textContent = counts +
+    (report.opening_pickup ? " · Possible opening pickup" : "");
+  const list = document.getElementById("check-list");
+  list.replaceChildren();
+  for (const warning of report.warnings) {
+    const entry = document.createElement("li");
+    entry.textContent = warning;
+    list.append(entry);
+  }
+  document.getElementById("check-detail").hidden = !list.childElementCount;
+  pickupAfter.replaceChildren(new Option("Keep in original bar", ""));
+  for (const number of report.pickup_candidates) pickupAfter.add(new Option("After bar " + number, number));
+  if (report.pickup_candidates.includes(selected)) pickupAfter.value = selected;
+  document.getElementById("pickup-setting").hidden = !report.pickup_candidates.length;
+}
+
 function resetConversionArtifacts() {
+  layoutVersion++;
+  cachedLayout=null;
+  autoStatus.hidden=true;
+  autoStatus.textContent="";
+  pickupAfter.replaceChildren();
+  relativeLower.checked = false;
+  originalChecks = null;
+  showScoreChecks(null);
+  releaseSourcePreview();
   extraVerses.value = "";
   latestResult = null;
   originalMusicXmlText = "";
@@ -880,7 +964,15 @@ function ensureScorePreviewRenderer() {
   return scorePreviewRenderer;
 }
 
+let sourcePreviewUrl = null;
+function releaseSourcePreview() {
+  if (sourcePreviewUrl) URL.revokeObjectURL(sourcePreviewUrl);
+  sourcePreviewUrl = null;
+  scorePreview.querySelector("iframe")?.remove();
+}
+
 async function renderSheetMusicPreview(xmlText, reason = "preview") {
+  releaseSourcePreview();
   const trimmedXml = xmlText.trim();
   if (!trimmedXml) {
     scorePreview.innerHTML = '<p class="score-preview-empty">MusicXML is empty. Add or restore XML, then render the score preview.</p>';
@@ -911,7 +1003,20 @@ async function renderSheetMusicPreview(xmlText, reason = "preview") {
     );
     return true;
   } catch (error) {
-    scorePreview.innerHTML = `<p class="score-preview-error">${error.message || "Unable to render sheet music preview from the current MusicXML."}</p>`;
+    const source = fileInput.files[0];
+    if (source && isPdfFile(source.name)) {
+      renderedMusicXmlText = "";
+      sourcePreviewUrl = URL.createObjectURL(source);
+      const frame = document.createElement("iframe");
+      frame.title = "Original staff PDF";
+      frame.style.cssText = "width:100%;height:70vh;border:0";
+      frame.src = sourcePreviewUrl;
+      scorePreview.replaceChildren(frame);
+      setScorePreviewStatus("Showing the original PDF. The extracted MusicXML could not be rendered.", "error");
+      workspaceSummary.textContent = "Compare the original PDF with the XML before generating sol-fa.";
+      return false;
+    }
+    scorePreview.textContent = error.message || "Unable to render sheet music preview from the current MusicXML.";
     setScorePreviewStatus("Rendered preview failed. Fix the MusicXML and try again.", "error");
     workspaceSummary.textContent = "Rendered preview failed. Open the review workspace, fix the MusicXML, and rerender.";
     return false;
@@ -1023,6 +1128,10 @@ form.addEventListener("submit", async (event) => {
   const data = new FormData();
   data.append("file", file);
   const ai = document.querySelector("#allow-ai");
+  const allowLyrics=localReview&&isPdfFile(file.name)&&autoLyrics.checked;
+  const allowFull=ai.checked;
+  autoLyrics.checked=false;
+  autoLyrics.disabled=true;
   data.append("allow_ai", String(ai.checked));
   ai.checked = false;
   ai.disabled = true;
@@ -1053,14 +1162,43 @@ form.addEventListener("submit", async (event) => {
     activeJobId = createPayload.job_id;
     updateProgress(createPayload.progress, createPayload.current_step);
     const payload = await pollJob(createPayload.job_id);
+    const baseline=payload.result;
+    const controller=new AbortController();
+    skipReview.onclick=()=>controller.abort();
+    const timeout=setTimeout(()=>controller.abort(),55000);
+    let message="";
+    try {
+      if(localReview){
+        const checked=await automaticReview(file,baseline,allowLyrics,controller.signal,step=>{
+          skipReview.hidden=false;
+          updateProgress(99,step);
+        });
+        payload.result=checked.result;
+        message=checked.message;
+      }
+    } catch {
+      payload.result=baseline;
+      message="Optional lyric check stopped or unavailable. Local draft retained.";
+    } finally {
+      clearTimeout(timeout);
+      skipReview.hidden=true;
+      skipReview.onclick=null;
+    }
+    const checks=payload.result.score_checks;
+    const flagged=checks?.warnings?.filter(w=>w.startsWith("Bar ")).map(w=>w.split(" — ")[0].slice(4))||[];
+    if(flagged.length) message+=" Check notation in "+(flagged.length===1?"bar ":"bars ")+flagged.join(", ")+".";
+    autoStatus.textContent=message.trim();
+    autoStatus.hidden=!autoStatus.textContent;
     const review = document.querySelector("#ai-review");
-    review.textContent = payload.result.ai_review || "";
+    review.textContent = [payload.result.ai_review, payload.result.lyric_review].filter(Boolean).join(" ");
     review.hidden = !review.textContent;
 
     detectedKeySignature.textContent = payload.result.detected_key_signature || payload.result.key_signature;
     setKeyDropdownValue(payload.result.key_signature);
-    originalMusicXmlText = payload.result.musicxml_text || "";
-    musicxmlEditor.value = originalMusicXmlText;
+    originalChecks = baseline.score_checks;
+    showScoreChecks(payload.result.score_checks);
+    originalMusicXmlText = baseline.musicxml_text || "";
+    musicxmlEditor.value = payload.result.musicxml_text || originalMusicXmlText;
     musicxmlCard.classList.remove("hidden");
     processXmlBtn.disabled = !originalMusicXmlText.trim();
     processXmlMusic21Btn.disabled = !originalMusicXmlText.trim();
@@ -1070,26 +1208,34 @@ form.addEventListener("submit", async (event) => {
     openWorkspaceBtn.disabled = !originalMusicXmlText.trim();
     updatePlaybackControls(false);
 
-    if (originalMusicXmlText.trim()) {
-      await renderSheetMusicPreview(originalMusicXmlText, "initial");
+    if (musicxmlEditor.value.trim()) {
+      await renderSheetMusicPreview(musicxmlEditor.value, "initial");
       openWorkspaceModal();
-      setStatus("MusicXML extracted. Review or edit it, then process it to Sol-fa.", "success");
-    } else {
+    }
+    if (payload.result.measure_layout?.length) {
       latestResult = payload.result;
-      currentTonicLayout = cloneMeasureLayout(payload.result.measure_layout || []);
-      currentTonicRenderOptions = deriveTonicRenderOptions(payload.result);
+      currentTonicLayout = cloneMeasureLayout(latestResult.measure_layout);
+      currentTonicRenderOptions = deriveTonicRenderOptions(latestResult);
       syncTonicSettingsInputs();
-      renderTonicLayoutWorkspace();
-      keySignature.textContent = payload.result.key_signature;
-      analysisRouteLabel.textContent = `Route: ${formatAnalysisRoute(payload.result.analysis_route)}`;
-      tonicSummary.textContent = "Tonic layout is ready. Open the tonic workspace to edit and export.";
+      await renderTonicLayoutWorkspace();
+      keySignature.textContent = latestResult.key_signature;
+      analysisRouteLabel.textContent = "Route: "+formatAnalysisRoute(latestResult.analysis_route);
+      tonicSummary.textContent = "Editable tonic draft ready. Review flagged bars before export.";
       resultCard.classList.remove("hidden");
-      setStatus("Conversion complete. Open the tonic layout to review and export.", "success");
+      downloadBtn.disabled = downloadDocxBtn.disabled = false;
+      downloadOverlayBtn.disabled = !isPdfFile(latestFilename);
+      openTonicWorkspace();
+      setStatus("Tonic draft generated. Review the marked passages before export.", "success");
+    } else {
+      setStatus("No usable tonic measures. Check the source score or edit MusicXML.", "error");
     }
   } catch (error) {
     resetConversionArtifacts();
-    setStatus(error.message, "error");
+    const advice=!allowFull&&isPdfFile(file.name)&&/recognition|audiveris|oemer|musicxml/i.test(error.message)
+      ? " Consider enabling OpenAI score recognition for this PDF and trying again." : "";
+    setStatus(error.message+advice, "error");
   } finally {
+    autoLyrics.disabled=false;
     activeJobId = null;
     ai.disabled = false;
     progressPanel.classList.add("hidden");
@@ -1098,6 +1244,12 @@ form.addEventListener("submit", async (event) => {
 });
 
 musicxmlEditor.addEventListener("input", () => {
+  if (musicxmlEditor.value === originalMusicXmlText) {
+    showScoreChecks(originalChecks);
+  } else {
+    document.getElementById("check-summary").textContent = "MusicXML edited. Timing will be checked on generation.";
+    document.getElementById("check-detail").hidden = true;
+  }
   const hasText = musicxmlEditor.value.trim().length > 0;
   processXmlBtn.disabled = !hasText;
   processXmlMusic21Btn.disabled = !hasText;
@@ -1125,7 +1277,10 @@ musicxmlEditor.addEventListener("input", () => {
 });
 
 resetXmlBtn.addEventListener("click", () => {
+  showScoreChecks(originalChecks);
   musicxmlEditor.value = originalMusicXmlText;
+  musicxmlEditor.dispatchEvent(new Event("input"));
+  autoStatus.hidden=true;
   processXmlBtn.disabled = !originalMusicXmlText.trim();
   processXmlMusic21Btn.disabled = !originalMusicXmlText.trim();
   processXmlSimpleBtn.disabled = !originalMusicXmlText.trim();
@@ -1165,6 +1320,7 @@ tonicLayoutGrid.addEventListener("input", (event) => {
   if (!Number.isInteger(measureIndex) || !field || !currentTonicLayout[measureIndex]) {
     return;
   }
+  layoutVersion++;
   const nextValue = field === "lyrics" ? target.value : normalizeTonicLineText(target.value);
   currentTonicLayout[measureIndex][field] = nextValue;
   if (latestResult) {
@@ -1178,10 +1334,9 @@ tonicLayoutGrid.addEventListener("input", (event) => {
 
 tonicLayoutGrid.addEventListener("change", (event) => {
   const target = event.target;
-  if (!(target instanceof HTMLInputElement) || target.dataset.field === "lyrics") {
-    return;
-  }
-  target.value = normalizeTonicLineText(target.value);
+  if (!(target instanceof HTMLInputElement)) return;
+  if (target.dataset.field !== "lyrics") target.value = normalizeTonicLineText(target.value);
+  if (choirMode.checked) renderTonicLayoutWorkspace();
 });
 
 [tonicTitleInput, tonicSubtitleInput, tonicComposerInput, tonicKeyLabelInput, tonicTimeSignatureInput, tonicTitleFontSizeInput, tonicSubtitleFontSizeInput, tonicMetaFontSizeInput, tonicFontSizeInput, tonicLyricFontSizeInput, tonicCopyrightInput, tonicCopyrightFontSizeInput].forEach((input) => {
@@ -1232,6 +1387,8 @@ async function processMusicXml(analysisRoute) {
       data.append("target_key", targetKeyInput.value.trim());
     }
     data.append("analysis_route", analysisRoute);
+    data.append("relative_lower", String(relativeLower.checked));
+    if (pickupAfter.value) data.append("pickup_after", pickupAfter.value);
 
     const response = await fetch(`${API_BASE}/convert-xml`, {
       method: "POST",
@@ -1243,6 +1400,8 @@ async function processMusicXml(analysisRoute) {
       throw new Error(payload.detail || "MusicXML processing failed.");
     }
 
+    autoStatus.hidden=true;
+    showScoreChecks(payload.score_checks);
     latestResult = payload;
     detectedKeySignature.textContent = payload.detected_key_signature || payload.key_signature;
     keySignature.textContent = payload.key_signature;
@@ -1250,7 +1409,7 @@ async function processMusicXml(analysisRoute) {
     currentTonicLayout = cloneMeasureLayout(payload.measure_layout || []);
     currentTonicRenderOptions = deriveTonicRenderOptions(payload);
     syncTonicSettingsInputs();
-    renderTonicLayoutWorkspace();
+    await renderTonicLayoutWorkspace();
     tonicSummary.textContent = "Tonic layout generated. Open the tonic workspace to edit, adjust settings, and export.";
     resultCard.classList.remove("hidden");
     downloadBtn.disabled = false;
@@ -1424,3 +1583,12 @@ downloadOverlayBtn.addEventListener("click", async () => {
     downloadOverlayBtn.disabled = !latestResult || !isPdfFile(latestFilename);
   }
 });
+
+if (location.origin === "http://127.0.0.1:3000" && API_BASE === "http://127.0.0.1:8001/api/v1") {
+  const reviewLink = document.createElement("a");
+  reviewLink.href = "http://127.0.0.1:8001/review";
+  reviewLink.textContent = "Local lyric review";
+  reviewLink.target = "_blank";
+  reviewLink.rel = "noopener";
+  document.querySelector(".panel-input").append(reviewLink);
+}

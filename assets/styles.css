@@ -688,3 +688,30 @@ dialog li {margin:14px 0}
 .choir-page .tonic-line-input { padding: 0 4px; line-height: 20px; font-family: "Courier New", monospace; font-weight: 500; }
 .choir-page .tonic-line-input-lyrics { margin: 0; font-family: Arial, sans-serif; font-weight: 700; background: #f5f7f9; }
 .choir-page .tonic-line-input:focus { background: #fff3ce; box-shadow: inset 0 0 0 1px #a87413; }
+
+#lyric-dialog { width: min(92vw, 690px); max-height: 90vh; }
+#lyric-dialog .btn { float: none; margin: 5px 6px 0 0; font-size: 14px; }
+#lyric-undo[hidden], #lyric-open[hidden], #lyric-detail[hidden] { display: none; }
+#lyric-image { width: 100%; max-height: 210px; object-fit: contain; }
+#lyric-slots { display: grid; grid-template-columns: repeat(auto-fit,minmax(100px,1fr)); gap: 10px; }
+#lyric-slots label { font-size: 13px; overflow-wrap: anywhere; }
+#lyric-slots input { padding: 8px; margin: 6px 0; width: 100%; }
+#lyric-dialog hr { border: 0; border-top: 1px solid #cad2d7; margin-top: 18px; }
+#lyric-dialog p { font-size: 14px; line-height: 1.5; }
+#lyric-bar { padding: 6px; min-width: 7em; }
+#lyric-slots button { float: none; font-size: 13px; text-decoration: underline; }
+
+#score-checks { font-size: 14px; line-height: 1.5; border-bottom: 1px solid #d7dbde; padding-bottom: 10px; }
+#score-checks label:not([hidden]) { display: block; margin-top: 8px; }
+#score-checks small { display: block; color: var(--ink-soft); }
+#score-checks select { padding: 4px; max-width: 100%; }
+#score-checks summary { cursor: pointer; color: #814600; }
+#check-list { max-height: 110px; overflow: auto; padding-left: 20px; }
+
+#skip-review[hidden], #automatic-option[hidden], #automatic-status[hidden] { display: none; }
+.tonic-cell.needs-review .tonic-cell-number {
+  color: #713900;
+  background: #fff0ce;
+  box-shadow: inset 0 -2px #b96508;
+}
+.tonic-cell.needs-review .tonic-cell-number::after { content: " !"; }
