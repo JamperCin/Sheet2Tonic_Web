@@ -334,8 +334,11 @@ def main():
                 sheet.insert_text((30, 60), "Original practice page " + str(i + 1))
                 if i == 1:
                     for top in (90, 220):
-                        sheet.draw_rect(fitz.Rect(25, top, 275, top + 95))
-                        sheet.draw_line((150, top), (150, top + 95))
+                        sheet.draw_line((25, top), (275, top))
+                        sheet.draw_line((25, top+95), (275, top+95))
+                        for y in range(top+10,top+90,15):
+                            for x in range(32,269,14):
+                                sheet.draw_rect(fitz.Rect(x,y,x+7,y+4),color=None,fill=(0,0,0))
             pdf_data = doc.tobytes()
         page.locator("#ai-file").set_input_files({"name":"practice.pdf", "mimeType":"application/pdf", "buffer":pdf_data})
         expect(page.locator("#ai-pdf-controls")).to_be_visible()
@@ -358,6 +361,7 @@ def main():
         page.locator("#prepare-pdf-page").click()
         expect(page.locator("#ai-pdf-meta")).to_contain_text("Page 2 of 2", timeout=45000)
         expect(page.locator("#ai-suggested-region option")).to_have_count(3)
+        expect(page.locator("#ai-suggestion-hint")).to_contain_text("repeated horizontal rules")
         expect(page.locator("#ai-region-enabled")).not_to_be_checked()
         page.locator("#ai-consent").check()
         page.locator("#ai-suggested-region").select_option("1")
@@ -414,6 +418,22 @@ def main():
         page.locator("#prepare-pdf-page").click()
         expect(page.locator("#ai-status")).to_contain_text("Choose a valid PDF page.")
         expect(page.locator("#recognize-image")).to_be_disabled()
+        # A second source contains interior horizontal rules; the picker
+        # must expose whole connected systems, not individual voice rows.
+        with fitz.open() as doc:
+            sheet = doc.new_page(width=500,height=700)
+            for top in (120,365):
+                sheet.draw_rect(fitz.Rect(40,top,460,top+180))
+                sheet.draw_line((250,top),(250,top+180))
+                for y in (top+45,top+90,top+135):
+                    sheet.draw_line((40,y),(460,y))
+            connected_pdf = doc.tobytes()
+        page.locator("#ai-file").set_input_files({"name":"connected.pdf","mimeType":"application/pdf","buffer":connected_pdf})
+        page.locator("#prepare-pdf-page").click()
+        expect(page.locator("#ai-pdf-meta")).to_contain_text("Page 1 of 1",timeout=45000)
+        expect(page.locator("#ai-suggested-region option")).to_have_count(3)
+        expect(page.locator("#ai-suggestion-hint")).to_contain_text("connected multi-row frames")
+        expect(page.locator("#recognize-image")).to_be_disabled()
         page.locator("#load-example").click()
         page.locator("#render-score").click()
         expect(page.locator("#score-page")).to_be_visible(timeout=45000)
@@ -428,7 +448,7 @@ def main():
         if os.getenv("SMOKE_MOBILE_SCREENSHOT"):
             page.screenshot(path=os.environ["SMOKE_MOBILE_SCREENSHOT"], full_page=True)
         browser.close()
-    print("Reverse workspace smoke test passed: editing, normalization, engraving, downloads, exact separate/shared-staff MusicXML import and tied-note and pickup round trip, rejection, PDF page/region preparation and advisory frame suggestions, positioned digit mapping, simulated AI review/append and mobile zoom.")
+    print("Reverse workspace smoke test passed: editing, normalization, engraving, downloads, exact separate/shared-staff MusicXML import and tied-note and pickup round trip, rejection, PDF page/region preparation and advisory ruled and connected-frame suggestions, positioned digit mapping, simulated AI review/append and mobile zoom.")
 
 
 if __name__ == "__main__":
