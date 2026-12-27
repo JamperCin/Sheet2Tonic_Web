@@ -537,13 +537,19 @@
           item.top < previous || item.bottom > 1000 || item.bottom - item.top < 50) throw new Error("Invalid score region suggestions.");
       previous = item.bottom;
     }
-    return list;
+    const method = Object.hasOwn(result, "suggestion_method") ? result.suggestion_method : (list.length ? "framed" : null);
+    if ((list.length && !["framed","connected_frames","paired_rules"].includes(method)) ||
+        (!list.length && method !== null)) throw new Error("Invalid score region suggestion method.");
+    return {list, method};
   }
-  function showGuide(file, suggestions) {
+  function showGuide(file, {list:suggestions, method}) {
     clearGuide(); state.guideUrl = URL.createObjectURL(file);
     state.suggestions = suggestions;
     suggestions.forEach((r, i) => $("ai-suggested-region").add(new Option("Region " + (i+1) + " — " + r.top/10 + "–" + r.bottom/10 + "%", String(i))));
     $("ai-suggestions").hidden = !suggestions.length;
+    const basis = {"framed":"printed frame boundaries", "connected_frames":"connected multi-row frames",
+      "paired_rules":"repeated horizontal rules and populated rows"}[method];
+    $("ai-suggestion-hint").textContent = basis ? "Based on " + basis + ", not recognized notes or voices. Check complete measures and every intended voice before preparing." : "";
     $("ai-guide-image").src = state.guideUrl; updateRegionGuide();
   }
   $("ai-suggested-region").addEventListener("change", () => {
@@ -629,7 +635,7 @@
       if (!region) showGuide(file, suggestions);
       showSourceImage(file);
       $("ai-pdf-meta").textContent = "Page " + page + " of " + result.page_count + (region ? " · selected region" : " · full page") + (result.repaired_document ? " — Recovery preview: verify the original page count and content carefully; export a clean PDF if incomplete." : "");
-      status("ai-status", !region && suggestions.length ? "Page prepared. Choose a suggested region, or inspect the full page before consenting to recognition." : "Page prepared. Inspect the image before consenting to recognition.");
+      status("ai-status", !region && suggestions.list.length ? "Page prepared. Choose a suggested region, or inspect the full page before consenting to recognition." : "Page prepared. Inspect the image before consenting to recognition.");
     } catch (error) { status("ai-status", error.message, true); }
     finally { setBusy(false); }
   });
