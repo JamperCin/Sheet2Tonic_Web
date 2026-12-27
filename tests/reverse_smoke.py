@@ -52,7 +52,13 @@ def shared_staff_xml(text):
             for note in notes:
                 node = deepcopy(note)
                 node.find("voice").text = str(i % 2 + 1)
-                ET.SubElement(node, "staff").text = str(i // 2 + 1)
+                staff = ET.Element("staff")
+                staff.text = str(i // 2 + 1)
+                notations = node.find("notations")
+                if notations is None:
+                    node.append(staff)
+                else:
+                    node.insert(list(node).index(notations), staff)
                 measure.append(node)
                 previous_duration += int(node.findtext("duration"))
     return ET.tostring(root, encoding="utf-8")
@@ -156,7 +162,47 @@ def main():
         with page.expect_download() as shared_xml:
             page.locator("#download-musicxml").click()
         assert ET.tostring(ET.fromstring(Path(shared_xml.value.path()).read_text())) == ET.tostring(ET.fromstring(exported))
-        # A score with an unsupported tie must not overwrite the editor.
+        # A genuine cross-bar hold in traditional input becomes a tie, while
+        # a later identical syllable stays a fresh attack.
+        page.locator("#load-example").click()
+        page.locator("#voice-soprano").fill("d : r | m : f\n- : - | f : r")
+        page.locator("#normalize-score").click()
+        expect(page.locator("#normalize-result")).to_be_visible(timeout=45000)
+        expect(page.locator("#normalize-text")).to_contain_text("d:1 r:1 m:1 f:1~")
+        page.locator("#apply-normalized").click()
+        tied_text = "d:1 r:1 m:1 f:1~\nf:2 f:1 r:1"
+        expect(page.locator("#voice-soprano")).to_have_value(tied_text)
+        page.locator("#render-score").click()
+        expect(page.locator("#score-page")).to_be_visible(timeout=45000)
+        with page.expect_download() as tied_download:
+            page.locator("#download-musicxml").click()
+        tied_xml = Path(tied_download.value.path()).read_text()
+        tied_root = ET.fromstring(tied_xml)
+        assert [t.get("type") for t in tied_root.findall(".//part[@id='soprano']//tie")] == ["start", "stop"]
+        assert [t.get("type") for t in tied_root.findall(".//part[@id='soprano']//tied")] == ["start", "stop"]
+        page.locator("#import-file").set_input_files({
+            "name": "shared-tie.musicxml", "mimeType": "application/xml",
+            "buffer": shared_staff_xml(tied_xml),
+        })
+        page.locator("#inspect-parts").click()
+        expect(page.locator("#import-mapping")).to_be_visible(timeout=45000)
+        for i, role in enumerate(("soprano", "alto", "tenor", "bass")):
+            mapping.nth(i).select_option(role)
+        page.locator("#convert-import").click()
+        expect(page.locator("#import-review")).to_be_visible(timeout=45000)
+        expect(page.locator("#import-events")).to_contain_text("f:1~")
+        expect(page.locator("#score-page")).to_be_visible()
+        page.locator("#apply-import").click()
+        expect(page.locator("#voice-soprano")).to_have_value(tied_text)
+        page.locator("#render-score").click()
+        expect(page.locator("#score-page")).to_be_visible(timeout=45000)
+        with page.expect_download() as tied_roundtrip:
+            page.locator("#download-musicxml").click()
+        assert ET.tostring(ET.fromstring(Path(tied_roundtrip.value.path()).read_text())) == ET.tostring(tied_root)
+        with page.expect_download(timeout=45000) as tied_pdf:
+            page.locator("#download-staff-pdf").click()
+        assert Path(tied_pdf.value.path()).read_bytes().startswith(b"%PDF")
+        # An unmatched tie must not overwrite the editor.
         ET.SubElement(source.find(".//note"), "tie", type="start")
         page.locator("#import-file").set_input_files({"name":"unsupported.xml", "mimeType":"application/xml", "buffer":ET.tostring(source)})
         expect(page.locator("#import-review")).to_be_hidden()
@@ -164,7 +210,7 @@ def main():
         expect(page.locator("#import-mapping")).to_be_visible(timeout=45000)
         mapping.nth(0).select_option("soprano")
         page.locator("#convert-import").click()
-        expect(page.locator("#import-status")).to_contain_text("Unsupported MusicXML element", timeout=45000)
+        expect(page.locator("#import-status")).to_contain_text("tie stop", timeout=45000)
         expect(page.locator("#import-review")).to_be_hidden()
         expect(page.locator("#download-staff-pdf")).to_be_enabled()
         page.locator("#exact-import summary").click()
@@ -219,7 +265,7 @@ def main():
         if os.getenv("SMOKE_MOBILE_SCREENSHOT"):
             page.screenshot(path=os.environ["SMOKE_MOBILE_SCREENSHOT"], full_page=True)
         browser.close()
-    print("Reverse workspace smoke test passed: editing, normalization, engraving, downloads, exact separate/shared-staff MusicXML import and round trip, rejection, simulated AI review and mobile zoom.")
+    print("Reverse workspace smoke test passed: editing, normalization, engraving, downloads, exact separate/shared-staff MusicXML import and tied-note round trip, rejection, simulated AI review and mobile zoom.")
 
 
 if __name__ == "__main__":
