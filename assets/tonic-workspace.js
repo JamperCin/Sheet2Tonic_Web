@@ -8,7 +8,7 @@
   const activeVoices = () => voices.filter((name) => checks.find((c) => c.dataset.voice === name).checked);
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
   const state = {busy: false, result: null, scoreRequest: null, normalized: null, candidate: null,
-    page: 0, pageUrl: null, imageUrl: null, imageFile: null, pdfFile: null, pdfCount: 0, importText: null, importParts: [], importCandidate: null};
+    page: 0, pageUrl: null, imageUrl: null, imageFile: null, pdfFile: null, pdfCount: 0, guideUrl: null, importText: null, importParts: [], importCandidate: null};
   const major = ["C","G","D","A","E","B","F#","C#","F","Bb","Eb","Ab","Db","Gb","Cb"];
   const minor = ["A","E","B","F#","C#","G#","D#","A#","D","G","C","F","Bb","Eb","Ab"];
   for (const [names, mode] of [[major, "major"], [minor, "minor"]]) {
@@ -49,6 +49,28 @@
     aiConvention.append(aiOctave);
     $("ai-source-octaves").append(aiConvention);
     editors.set(name, {input, group, octave, convention, aiOctave, aiConvention});
+  }
+
+  const digits = ["¹", "²", "³", "₁", "₂", "₃"];
+  const regionEdges = ["left", "top", "right", "bottom"];
+  for (const [container, prefix] of [["source-digit-offsets", "digit-offset-"], ["ai-digit-offsets", "ai-digit-offset-"]]) {
+    digits.forEach((digit, index) => {
+      const label = document.createElement("label");
+      label.className = "reverse-field";
+      label.textContent = digit + " offset";
+      const select = document.createElement("select");
+      select.className = "text-input"; select.id = prefix + index;
+      select.add(new Option("Unmapped", ""));
+      for (let n = -3; n <= 3; n++) select.add(new Option(n > 0 ? "+" + n : String(n), String(n)));
+      label.append(select); $(container).append(label);
+    });
+  }
+  function digitOffsets(prefix) {
+    return Object.fromEntries(digits.map((digit, i) => [digit, $(prefix + i).value])
+      .filter(([,value]) => value !== "").map(([digit,value]) => [digit, Number(value)]));
+  }
+  function setDigitOffsets(prefix, offsets = {}) {
+    digits.forEach((digit, i) => $(prefix + i).value = Object.hasOwn(offsets, digit) ? String(offsets[digit]) : "");
   }
 
   function status(id, message, error = false) {
@@ -103,7 +125,7 @@
     const b = state.busy;
     $("editor-fields").disabled = b;
     for (const id of ["render-score", "normalize-score", "load-example",
-                      "ai-file", "ai-measures", "ai-confirm", "ai-pdf-page", "ai-recovery", "ai-blank-rests", ...voices.map(name => "ai-source-octave-" + name)]) $(id).disabled = b;
+                      "ai-file", "ai-measures", "ai-confirm", "ai-pdf-page", "ai-recovery", "ai-blank-rests", "ai-region-enabled", ...regionEdges.map(edge => "ai-region-" + edge), ...digits.map((_,i) => "ai-digit-offset-" + i), ...voices.map(name => "ai-source-octave-" + name)]) $(id).disabled = b;
     $("ai-consent").disabled = b || !state.imageFile;
     $("prepare-pdf-page").disabled = b || !state.pdfFile;
     $("apply-normalized").disabled = b || !state.normalized;
@@ -127,9 +149,10 @@
   }
 
   function sourceConventions() {
-    if ($("rhythm-format").value !== "traditional") return {source_octaves: {}, blank_subdivisions_are_rests: false};
+    if ($("rhythm-format").value !== "traditional") return {source_octaves: {}, source_digit_offsets: {}, blank_subdivisions_are_rests: false};
     return {source_octaves: Object.fromEntries(activeVoices().map((name) =>
       [name, Number(editors.get(name).octave.value)]).filter(([, octave]) => octave !== 4)),
+      source_digit_offsets: digitOffsets("digit-offset-"),
       blank_subdivisions_are_rests: $("blank-rests").checked};
   }
 
@@ -161,6 +184,7 @@
     $("pickup-duration").value = request.pickup_duration || "";
     $("closing-duration").value = request.closing_duration || "";
     $("blank-rests").checked = request.blank_subdivisions_are_rests === true;
+    setDigitOffsets("digit-offset-", request.source_digit_offsets ?? {});
     for (const name of voices) {
       editors.get(name).octave.value = String(request.source_octaves?.[name] ?? 4);
       const voice = request.voices.find((v) => v.name === name);
@@ -277,6 +301,7 @@
     if (!request || request.rhythm_format !== "explicit" || !allowedKey || !allowedMeter ||
         (request.source_octaves != null && (typeof request.source_octaves !== "object" ||
           Array.isArray(request.source_octaves) || Object.keys(request.source_octaves).length !== 0)) ||
+        (request.source_digit_offsets != null && (typeof request.source_digit_offsets !== "object" || Array.isArray(request.source_digit_offsets) || Object.keys(request.source_digit_offsets).length !== 0)) ||
         (request.blank_subdivisions_are_rests != null && request.blank_subdivisions_are_rests !== false) ||
         typeof request.title !== "string" || request.title.length > 160 ||
         [request.pickup_duration, request.closing_duration].some((v) =>
@@ -447,18 +472,20 @@
     return {
       source_octaves: Object.fromEntries(activeVoices().map(name =>
         [name, Number(editors.get(name).aiOctave.value)]).filter(([, octave]) => octave !== 4)),
+      source_digit_offsets: digitOffsets("ai-digit-offset-"),
       blank_subdivisions_are_rests: $("ai-blank-rests").checked
     };
   }
   $("ai-file").addEventListener("change", () => {
     clearSourceImage();
-    state.pdfFile = null; state.pdfCount = 0;
+    state.pdfFile = null; state.pdfCount = 0; clearGuide(); resetRegion();
     $("ai-pdf-controls").hidden = true; $("ai-pdf-meta").textContent = "";
     $("ai-pdf-page").value = "1"; $("ai-pdf-page").max = "64";
     $("ai-recovery").checked = false;
     const inherited = sourceConventions();
     for (const name of voices) editors.get(name).aiOctave.value = String(inherited.source_octaves[name] ?? 4);
     $("ai-blank-rests").checked = inherited.blank_subdivisions_are_rests;
+    setDigitOffsets("ai-digit-offset-", inherited.source_digit_offsets);
     const file = $("ai-file").files[0];
     if (file && (file.type === "application/pdf" || /\.pdf$/i.test(file.name))) {
       if (!file.size || file.size > 12 * 1024 * 1024) status("ai-status", "Choose a nonempty PDF up to 12 MiB.", true);
@@ -468,30 +495,94 @@
     } else if (file) status("ai-status", "Choose a PDF, JPEG or PNG within the size limits.", true);
     updateControls();
   });
+  function clearGuide() {
+    if (state.guideUrl) URL.revokeObjectURL(state.guideUrl);
+    state.guideUrl = null; $("ai-guide-image").removeAttribute("src"); $("ai-region-guide").hidden = true;
+  }
+  function resetRegion() {
+    $("ai-region-enabled").checked = false;
+    regionEdges.forEach(edge => $("ai-region-" + edge).value = ["left","top"].includes(edge) ? "0" : "100");
+    updateRegionGuide();
+  }
+  function getRegion() {
+    if (!$("ai-region-enabled").checked) return null;
+    const region = Object.fromEntries(regionEdges.map(edge => {
+      const raw = $("ai-region-" + edge).value;
+      const value = Number(raw);
+      if (!raw.trim() || !Number.isInteger(value) || value < 0 || value > 100) throw new Error("Region edges must be whole percentages from 0 to 100.");
+      return [edge, value * 10];
+    }));
+    if (region.right - region.left < 50 || region.bottom - region.top < 50) throw new Error("Region must cover at least 5% of page width and height.");
+    return region;
+  }
+  function updateRegionGuide() {
+    const enabled = $("ai-region-enabled").checked;
+    $("ai-region-controls").hidden = !enabled;
+    $("ai-region-guide").hidden = !enabled || !state.guideUrl;
+    try {
+      const r = getRegion();
+      $("ai-region-box").hidden = !r;
+      if (r) Object.assign($("ai-region-box").style, {left:r.left/10+"%", top:r.top/10+"%", width:(r.right-r.left)/10+"%",height:(r.bottom-r.top)/10+"%"});
+    } catch (_) { $("ai-region-box").hidden = true; }
+  }
+  function showGuide(file) {
+    clearGuide(); state.guideUrl = URL.createObjectURL(file);
+    $("ai-guide-image").src = state.guideUrl; updateRegionGuide();
+  }
   function invalidatePdfPage() {
-    clearSourceImage();
+    clearSourceImage(); clearGuide(); resetRegion();
     $("ai-pdf-meta").textContent = state.pdfCount ? state.pdfCount + " pages. Prepare the selected page before recognition." : "";
+    updateControls();
+  }
+  function invalidatePdfRegion() {
+    clearSourceImage(); updateRegionGuide();
+    $("ai-pdf-meta").textContent = "Selection changed. Prepare the page or region again before recognition.";
     updateControls();
   }
   $("ai-pdf-page").addEventListener("input", invalidatePdfPage);
   $("ai-recovery").addEventListener("change", invalidatePdfPage);
-  for (const id of ["ai-blank-rests", ...voices.map(name => "ai-source-octave-" + name)]) $(id).addEventListener("change", resetAI);
+  $("ai-region-enabled").addEventListener("change", invalidatePdfRegion);
+  for (const edge of regionEdges) $("ai-region-" + edge).addEventListener("input", invalidatePdfRegion);
+  let dragStart = null;
+  function guidePoint(event) {
+    const rect = $("ai-region-guide").getBoundingClientRect();
+    return [Math.round(100*Math.max(0,Math.min(1,(event.clientX-rect.left)/rect.width))),
+      Math.round(100*Math.max(0,Math.min(1,(event.clientY-rect.top)/rect.height)))];
+  }
+  $("ai-region-guide").addEventListener("pointerdown", event => {
+    if (state.busy || !$("ai-region-enabled").checked) return;
+    dragStart = guidePoint(event); $("ai-region-guide").setPointerCapture(event.pointerId);
+  });
+  function finishDrag(event) {
+    if (!dragStart || state.busy) { dragStart = null; return; }
+    const end = guidePoint(event), start = dragStart; dragStart = null;
+    const values = [Math.min(start[0],end[0]), Math.min(start[1],end[1]), Math.max(start[0],end[0]), Math.max(start[1],end[1])];
+    regionEdges.forEach((edge,i) => $("ai-region-"+edge).value = String(values[i]));
+    invalidatePdfRegion();
+  }
+  $("ai-region-guide").addEventListener("pointerup", finishDrag);
+  $("ai-region-guide").addEventListener("pointercancel", () => dragStart = null);
+  for (const id of ["ai-blank-rests", ...digits.map((_,i) => "ai-digit-offset-" + i), ...voices.map(name => "ai-source-octave-" + name)]) $(id).addEventListener("change", resetAI);
   $("prepare-pdf-page").addEventListener("click", async () => {
     if (state.busy || !state.pdfFile) return;
-    invalidatePdfPage();
+    clearSourceImage();
     const page = Number($("ai-pdf-page").value);
     if (!Number.isInteger(page) || page < 1 || page > (state.pdfCount || 64)) {
       status("ai-status", "Choose a valid PDF page.", true); return;
     }
     setBusy(true);
-    status("ai-status", "Preparing selected page without AI…");
+    status("ai-status", "Preparing selected page or region without AI…");
     try {
+      const region = getRegion();
       const data = new FormData();
       data.append("file", state.pdfFile);
       data.append("page_number", String(page));
       data.append("allow_repaired", String($("ai-recovery").checked));
+      if (region) data.append("region", JSON.stringify(region));
       const result = await api("/prepare-pdf-page", data);
-      if (!Number.isInteger(result.page_count) || result.page_count < page || result.page_count > 64 ||
+      const returnedRegion = result.region ?? null;
+      const regionMatches = region ? returnedRegion && regionEdges.every(edge => returnedRegion[edge] === region[edge]) && Object.keys(returnedRegion).length === 4 : returnedRegion === null;
+      if (!regionMatches || !Number.isInteger(result.page_count) || result.page_count < page || result.page_count > 64 ||
           result.page_number !== page || !["image/png", "image/jpeg"].includes(result.mime_type) ||
           !Number.isInteger(result.width) || result.width < 1 || result.width > 3000 ||
           !Number.isInteger(result.height) || result.height < 1 || result.height > 3000 ||
@@ -501,14 +592,15 @@
       }
       const bytes = Uint8Array.from(atob(result.image_base64), char => char.charCodeAt(0));
       if (!bytes.length || bytes.length > 4 * 1024 * 1024) throw new Error("Invalid prepared image size.");
-      const file = new File([bytes], "prepared-page-" + page + (result.mime_type === "image/png" ? ".png" : ".jpg"), {type: result.mime_type});
+      const file = new File([bytes], "prepared-page-" + page + (region ? "-region" : "") + (result.mime_type === "image/png" ? ".png" : ".jpg"), {type: result.mime_type});
       const bitmap = await createImageBitmap(file);
       const valid = bitmap.width === result.width && bitmap.height === result.height;
       bitmap.close();
       if (!valid) throw new Error("Prepared image dimensions do not match.");
       state.pdfCount = result.page_count; $("ai-pdf-page").max = String(result.page_count);
+      if (!region) showGuide(file);
       showSourceImage(file);
-      $("ai-pdf-meta").textContent = "Page " + page + " of " + result.page_count + (result.repaired_document ? " — Recovery preview: verify the original page count and content carefully; export a clean PDF if incomplete." : "");
+      $("ai-pdf-meta").textContent = "Page " + page + " of " + result.page_count + (region ? " · selected region" : " · full page") + (result.repaired_document ? " — Recovery preview: verify the original page count and content carefully; export a clean PDF if incomplete." : "");
       status("ai-status", "Page prepared. Inspect the image before consenting to recognition.");
     } catch (error) { status("ai-status", error.message, true); }
     finally { setBusy(false); }
@@ -534,6 +626,7 @@
       data.append("expected_measures", String(count)); data.append("allow_ai", "true");
       const conventions = recognitionConventions();
       data.append("source_octaves", JSON.stringify(conventions.source_octaves));
+      data.append("source_digit_offsets", JSON.stringify(conventions.source_digit_offsets));
       data.append("blank_subdivisions_are_rests", String(conventions.blank_subdivisions_are_rests));
       setBusy(true); status("ai-status", "Recognizing uploaded notation. A billed request may be used…");
       const result = await api("/recognize-image", data);
