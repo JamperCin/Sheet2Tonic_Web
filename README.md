@@ -56,8 +56,9 @@ workflow without a live provider call or charges.
 
 From the original converter, follow **Exact MusicXML import or tonic-to-staff
 conversion**. In the score editor expand **Import MusicXML (exact tonic events)**.
-Choose one UTF-8 `.musicxml`/`.xml` file (2 MiB maximum), inspect part labels, and
-assign a distinct SATB role to each part. The backend suggests only unique,
+Choose one UTF-8 `.musicxml`/`.xml` file (2 MiB maximum), inspect vocal line labels, and
+assign a distinct SATB role to each line. Shared-staff lines have explicit staff and
+voice labels and must be assigned manually. The backend suggests only unique,
 explicit Soprano/Alto/Tenor/Bass labels. Inspection calls
 `/api/v1/sheet-to-tonic/inspect`; review calls `/api/v1/sheet-to-tonic/structured`
 with the explicit part mapping. These are deterministic backend requests, not
@@ -65,9 +66,11 @@ OpenAI requests. The existing editor and exported preview are untouched until
 **Replace editor with imported events**. Changing a file or part mapping clears
 its previous review. Applying events invalidates the old score; engrave again
 to preview and download. The browser smoke test also checks real round-trip
-MusicXML equality and a rejected tie without overwriting existing output.
+MusicXML equality for both separate and shared-staff SATB inputs and a rejected
+tie without overwriting existing output.
 
-The strict interchange subset requires independent monophonic parts, complete
-aligned measures, explicit fixed key and meter and supported durations. MXL,
-shared-staff voices, ties, lyrics, repeats, tuplets, pickups, and changing
-signatures remain unsupported. The original display/OMR converter is unchanged.
+The strict interchange subset supports up to four independently timed vocal lines,
+including two voices per staff with explicit MusicXML voice/staff identities. Each
+line must have complete aligned measures, explicit fixed key and meter and supported
+durations. Re-engraving uses separate vocal staves. MXL, ambiguous chord notation,
+ties, lyrics, repeats, tuplets, pickups, and changing signatures remain unsupported. The original display/OMR converter is unchanged.
