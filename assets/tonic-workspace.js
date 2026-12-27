@@ -30,7 +30,17 @@
     input.spellcheck = false;
     group.append(input);
     $("voice-editors").append(group);
-    editors.set(name, {input, group});
+    const convention = document.createElement("label");
+    convention.className = "reverse-field";
+    convention.textContent = cap(name) + " source tonic octave";
+    const octave = document.createElement("select");
+    octave.className = "text-input";
+    octave.id = "source-octave-" + name;
+    for (let n = 1; n <= 7; n++) octave.add(new Option(n === 4 ? "4 (default)" : String(n), String(n)));
+    octave.value = "4";
+    convention.append(octave);
+    $("source-octaves").append(convention);
+    editors.set(name, {input, group, octave, convention});
   }
 
   function status(id, message, error = false) {
@@ -38,10 +48,14 @@
     $(id).dataset.error = String(error);
   }
   function updateVoices() {
+    const traditional = $("rhythm-format").value === "traditional";
+    $("source-conventions").hidden = !traditional;
     for (const name of voices) {
       const enabled = checks.find((c) => c.dataset.voice === name).checked;
       editors.get(name).group.hidden = !enabled;
       editors.get(name).input.disabled = !enabled;
+      editors.get(name).convention.hidden = !enabled;
+      editors.get(name).octave.disabled = !enabled || !traditional;
       editors.get(name).input.placeholder = $("rhythm-format").value === "traditional" ?
         (name === "bass" ? "d,, : - | s,, : -" : "d : r | m : f") : "d:1 r:1 m:1 f:1";
     }
@@ -100,6 +114,13 @@
     updateControls();
   }
 
+  function sourceConventions() {
+    if ($("rhythm-format").value !== "traditional") return {source_octaves: {}, blank_subdivisions_are_rests: false};
+    return {source_octaves: Object.fromEntries(activeVoices().map((name) =>
+      [name, Number(editors.get(name).octave.value)]).filter(([, octave]) => octave !== 4)),
+      blank_subdivisions_are_rests: $("blank-rests").checked};
+  }
+
   function buildRequest() {
     const chosen = activeVoices();
     if (!chosen.length) throw new Error("Select at least one voice.");
@@ -118,7 +139,7 @@
     return {title: $("score-title").value.trim(), key_signature: $("key-signature").value,
       time_signature: $("time-signature").value, rhythm_format: $("rhythm-format").value,
       pickup_duration: $("pickup-duration").value.trim() || null,
-      closing_duration: $("closing-duration").value.trim() || null, voices: parts};
+      closing_duration: $("closing-duration").value.trim() || null, ...sourceConventions(), voices: parts};
   }
   function useRequest(request) {
     $("score-title").value = request.title || "";
@@ -127,7 +148,9 @@
     $("rhythm-format").value = request.rhythm_format;
     $("pickup-duration").value = request.pickup_duration || "";
     $("closing-duration").value = request.closing_duration || "";
+    $("blank-rests").checked = request.blank_subdivisions_are_rests === true;
     for (const name of voices) {
+      editors.get(name).octave.value = String(request.source_octaves?.[name] ?? 4);
       const voice = request.voices.find((v) => v.name === name);
       checks.find((c) => c.dataset.voice === name).checked = Boolean(voice);
       editors.get(name).input.value = voice ? voice.measures.join("\n") : "";
@@ -240,6 +263,9 @@
     const allowedKey = [...$("key-signature").options].some((o) => o.value === request?.key_signature);
     const allowedMeter = [...$("time-signature").options].some((o) => o.value === request?.time_signature);
     if (!request || request.rhythm_format !== "explicit" || !allowedKey || !allowedMeter ||
+        (request.source_octaves != null && (typeof request.source_octaves !== "object" ||
+          Array.isArray(request.source_octaves) || Object.keys(request.source_octaves).length !== 0)) ||
+        (request.blank_subdivisions_are_rests != null && request.blank_subdivisions_are_rests !== false) ||
         typeof request.title !== "string" || request.title.length > 160 ||
         [request.pickup_duration, request.closing_duration].some((v) =>
           v != null && (typeof v !== "string" || !/^[0-9]{1,2}(?:\/[0-9]{1,3}|\.[0-9]{1,6})?$/.test(v))) ||
@@ -390,7 +416,7 @@
     updateVoices(); resetPreview("Input changed. Engrave again to update the preview.");
     status("editor-status", "");
   });
-  for (const id of ["key-signature", "time-signature"]) $(id).addEventListener("change", resetAI);
+  for (const id of ["key-signature", "time-signature", "rhythm-format", "blank-rests", ...voices.map(name => "source-octave-" + name)]) $(id).addEventListener("change", resetAI);
   for (const id of ["pickup-duration", "closing-duration"]) $(id).addEventListener("input", resetAI);
   for (const check of checks) check.addEventListener("change", resetAI);
   $("ai-file").addEventListener("change", () => {
@@ -424,10 +450,25 @@
       data.append("file", file); data.append("key_signature", $("key-signature").value);
       data.append("time_signature", $("time-signature").value); data.append("voice_names", selected.join(","));
       data.append("expected_measures", String(count)); data.append("allow_ai", "true");
+      const conventions = sourceConventions();
+      data.append("source_octaves", JSON.stringify(conventions.source_octaves));
+      data.append("blank_subdivisions_are_rests", String(conventions.blank_subdivisions_are_rests));
       setBusy(true); status("ai-status", "Recognizing uploaded notation. A billed request may be used…");
       const result = await api("/recognize-image", data);
       $("ai-draft").textContent = result.draft.voices.map((v) => cap(v.name) + "\n" + v.measures.map((m,i) =>
         (i+1) + ". " + (m.notation || "[Unreadable]") + (m.issue ? " — " + m.issue : "")).join("\n")).join("\n\n");
+      if (result.candidate) {
+        validateImported(result.candidate, Object.fromEntries(selected.map(name => [name, name])));
+        if (result.review_required !== true || result.issues.length ||
+            result.candidate.key_signature !== $("key-signature").value ||
+            result.candidate.time_signature !== $("time-signature").value ||
+            result.candidate.voices.some(v => v.measures.length !== count) ||
+            result.candidate.pickup_duration || result.candidate.closing_duration) {
+          throw new Error("Recognition candidate does not match the selected score layout.");
+        }
+        $("ai-draft").textContent += "\n\nCanonical events (tonic octave 4):\n" +
+          result.candidate.voices.map(v => cap(v.name) + "\n" + v.measures.join("\n")).join("\n\n");
+      }
       $("ai-issues").replaceChildren();
       for (const issue of result.issues) {
         const li = document.createElement("li"); li.textContent = issue; $("ai-issues").append(li);
