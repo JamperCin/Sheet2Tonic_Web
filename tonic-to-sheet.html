@@ -28,7 +28,7 @@
         <h2 id="editor-title">Score editor</h2>
         <details class="reverse-ai reverse-import" id="exact-import">
           <summary>Import MusicXML (exact tonic events)</summary>
-          <p class="reverse-hint">Use one UTF-8 .musicxml or .xml file up to 2 MiB with up to four explicit vocal lines. Two voices may share each staff. Simple same-pitch ties are preserved, including across measures. Chords without distinct voice lines, pickups, lyrics, repeats, tuplets and changing signatures are not supported. Re-engraving uses separate vocal staves. The score is sent to the Sheet2Tonic backend, not OpenAI.</p>
+          <p class="reverse-hint">Use one UTF-8 .musicxml or .xml file up to 2 MiB with up to four explicit vocal lines. Two voices may share each staff. Simple ties, opening pickups and complementary shortened closing measures are preserved. Chords without distinct voice lines, lyrics, repeats, tuplets and changing signatures are not supported. Re-engraving uses separate vocal staves. The score is sent to the Sheet2Tonic backend, not OpenAI.</p>
           <label class="reverse-field">Staff notation file
             <input id="import-file" class="text-input" type="file" accept=".musicxml,.xml,application/vnd.recordare.musicxml+xml,application/xml,text/xml">
           </label>
@@ -60,6 +60,15 @@
                 <select id="time-signature" class="text-input"></select>
               </label>
             </div>
+            <div class="reverse-settings">
+              <label class="reverse-field">Pickup duration (optional)
+                <input id="pickup-duration" class="text-input" type="text" maxlength="16" placeholder="e.g. 1/2">
+              </label>
+              <label class="reverse-field">Closing duration (optional)
+                <input id="closing-duration" class="text-input" type="text" maxlength="16" placeholder="e.g. 7/2">
+              </label>
+            </div>
+            <p class="reverse-hint">Use quarter-note lengths. Leave blank for full bars. A shortened closing bar must complement the pickup; use explicit durations for fractional beat-grid slots.</p>
             <label class="reverse-field">Rhythm format
               <select id="rhythm-format" class="text-input">
                 <option value="traditional">Traditional tonic sol-fa</option>
@@ -73,7 +82,7 @@
               <label><input type="checkbox" data-voice="tenor"> Tenor</label>
               <label><input type="checkbox" data-voice="bass"> Bass</label>
             </div>
-            <p class="reverse-hint">Enter one complete measure per line for each selected voice. All selected voices must have the same number of measures.</p>
+            <p class="reverse-hint">Enter one measure per line for each selected voice, including any declared partial measure. All selected voices must have the same number of measures.</p>
             <div id="voice-editors"></div>
           </fieldset>
           <div class="reverse-actions">
@@ -89,7 +98,7 @@
         <p id="editor-status" class="reverse-status" role="status" aria-live="polite"></p>
         <details class="reverse-ai">
           <summary>Recognize a tonic image with AI (experimental)</summary>
-          <p class="reverse-hint">One JPEG or PNG, up to 4 MiB. Set the key, meter and voices above before recognition. Review all notes, rhythms and octaves against the source; nothing is converted automatically.</p>
+          <p class="reverse-hint">One JPEG or PNG, up to 4 MiB. Set the key, meter and voices above before recognition. AI image recognition currently requires full measures; use exact import or typed input for pickups. Review all notes, rhythms and octaves against the source; nothing is converted automatically.</p>
           <label class="reverse-field">Source image
             <input id="ai-file" class="text-input" type="file" accept="image/png,image/jpeg">
           </label>
@@ -158,6 +167,6 @@
     </div>
   </main>
   <script src="/config.js" defer></script>
-  <script src="/assets/tonic-workspace.js?v=4" defer></script>
+  <script src="/assets/tonic-workspace.js?v=5" defer></script>
 </body>
 </html>
