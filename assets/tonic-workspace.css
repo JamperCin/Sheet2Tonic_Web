@@ -64,3 +64,9 @@
 .reverse-import .reverse-field {overflow-wrap:anywhere}
 .reverse-import .reverse-status {overflow-wrap:anywhere}
 #import-events {max-height:320px;overflow:auto}
+
+/* The guide uses the full rotated page's visible aspect ratio. */
+#ai-region-guide {position:relative;max-width:420px;margin:8px auto 12px;touch-action:none;cursor:crosshair;user-select:none}
+#ai-guide-image {width:100%;height:auto;max-height:none;margin:0;border-radius:0;pointer-events:none}
+#ai-region-box {position:absolute;border:2px solid var(--accent-2);background:rgba(47,109,180,.12);pointer-events:none;box-sizing:border-box}
+#ai-image {max-height:420px}
