@@ -1,0 +1,320 @@
+"use strict";
+
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const voices = ["soprano", "alto", "tenor", "bass"];
+  const checks = [...document.querySelectorAll("[data-voice]")];
+  const editors = new Map();
+  const activeVoices = () => voices.filter((name) => checks.find((c) => c.dataset.voice === name).checked);
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const state = {busy: false, result: null, scoreRequest: null, normalized: null, candidate: null,
+    page: 0, pageUrl: null, imageUrl: null};
+  const major = ["C","G","D","A","E","B","F#","C#","F","Bb","Eb","Ab","Db","Gb","Cb"];
+  const minor = ["A","E","B","F#","C#","G#","D#","A#","D","G","C","F","Bb","Eb","Ab"];
+  for (const [names, mode] of [[major, "major"], [minor, "minor"]]) {
+    for (const key of names) $("key-signature").add(new Option(key + " " + mode, key + " " + mode));
+  }
+  for (const denominator of [4,8,2,16]) {
+    for (let n = 1; n <= 12; n++) $("time-signature").add(new Option(n + "/" + denominator));
+  }
+  $("time-signature").value = "4/4";
+
+  for (const name of voices) {
+    const group = document.createElement("label");
+    group.className = "reverse-voice reverse-field";
+    group.textContent = cap(name) + " · one measure per line";
+    const input = document.createElement("textarea");
+    input.id = "voice-" + name;
+    input.className = "text-input";
+    input.rows = 3;
+    input.spellcheck = false;
+    group.append(input);
+    $("voice-editors").append(group);
+    editors.set(name, {input, group});
+  }
+
+  function status(id, message, error = false) {
+    $(id).textContent = message;
+    $(id).dataset.error = String(error);
+  }
+  function updateVoices() {
+    for (const name of voices) {
+      const enabled = checks.find((c) => c.dataset.voice === name).checked;
+      editors.get(name).group.hidden = !enabled;
+      editors.get(name).input.disabled = !enabled;
+      editors.get(name).input.placeholder = $("rhythm-format").value === "traditional" ?
+        (name === "bass" ? "d,, : - | s,, : -" : "d : r | m : f") : "d:1 r:1 m:1 f:1";
+    }
+    $("rhythm-hint").textContent = $("rhythm-format").value === "traditional" ?
+      "Use : between beats, | at the midpoint, . for half-beats, spaced commas for subdivisions, R for rests, - for sustain. Attached commas mark lower octaves." :
+      "Write each event as syllable:duration (quarter lengths), e.g. d:1 r:1 m:2. Use R:1 for a rest.";
+  }
+  function resetPreview(message = "") {
+    if (state.pageUrl) URL.revokeObjectURL(state.pageUrl);
+    state.pageUrl = null;
+    state.result = state.scoreRequest = state.normalized = null;
+    state.page = 0;
+    $("score-page").removeAttribute("src");
+    $("score-page").hidden = true;
+    $("score-placeholder").hidden = false;
+    $("page-controls").hidden = true;
+    $("zoom-controls").hidden = true;
+    $("normalize-result").hidden = true;
+    $("preview-meta").textContent = "Your engraved score will appear here.";
+    status("preview-status", message);
+    updateControls();
+  }
+  function resetAI() {
+    state.candidate = null;
+    $("ai-review").hidden = true;
+    $("ai-confirm").checked = false;
+    $("ai-confirm-label").hidden = true;
+    $("apply-ai").hidden = true;
+    status("ai-status", "");
+    updateControls();
+  }
+  function updateControls() {
+    const b = state.busy;
+    $("editor-fields").disabled = b;
+    for (const id of ["render-score", "normalize-score", "load-example",
+                      "ai-file", "ai-measures", "ai-consent", "ai-confirm"]) $(id).disabled = b;
+    $("apply-normalized").disabled = b || !state.normalized;
+    $("download-staff-pdf").disabled = b || !state.scoreRequest;
+    $("download-musicxml").disabled = b || !state.result;
+    $("recognize-image").disabled = b || !$("ai-file").files.length || !$("ai-consent").checked;
+    $("apply-ai").disabled = b || !state.candidate || !$("ai-confirm").checked;
+    $("prev-page").disabled = b || state.page <= 0;
+    $("next-page").disabled = b || !state.result || state.page >= state.result.page_count - 1;
+    $("reverse-form").setAttribute("aria-busy", String(b));
+  }
+  function setBusy(value) {
+    state.busy = value;
+    updateControls();
+  }
+
+  function buildRequest() {
+    const chosen = activeVoices();
+    if (!chosen.length) throw new Error("Select at least one voice.");
+    const parts = chosen.map((name) => {
+      const value = editors.get(name).input.value.trim();
+      if (!value) throw new Error("Enter notation for " + cap(name) + ".");
+      const measures = value.split(/\r?\n/).map((line) => line.trim());
+      if (measures.length > 64 || measures.some((line) => !line || line.length > 2048)) {
+        throw new Error(cap(name) + ": use 1–64 nonblank measures, one per line (maximum 2048 characters per measure).");
+      }
+      return {name, measures};
+    });
+    if (parts.some((p) => p.measures.length !== parts[0].measures.length)) {
+      throw new Error("All selected voices must have the same number of measures.");
+    }
+    return {title: $("score-title").value.trim(), key_signature: $("key-signature").value,
+      time_signature: $("time-signature").value, rhythm_format: $("rhythm-format").value, voices: parts};
+  }
+  function useRequest(request) {
+    $("score-title").value = request.title || "";
+    $("key-signature").value = request.key_signature;
+    $("time-signature").value = request.time_signature;
+    $("rhythm-format").value = request.rhythm_format;
+    for (const name of voices) {
+      const voice = request.voices.find((v) => v.name === name);
+      checks.find((c) => c.dataset.voice === name).checked = Boolean(voice);
+      editors.get(name).input.value = voice ? voice.measures.join("\n") : "";
+    }
+    updateVoices();
+    resetPreview();
+  }
+
+  function apiURL(path) {
+    const origin = window.SHEET2TONIC_API_ORIGIN;
+    if (!origin) throw new Error("Backend URL is not configured. Build the web app with API_ORIGIN.");
+    return new URL("/api/v1/tonic-to-sheet" + path, origin).href;
+  }
+  async function api(path, request, format = "json") {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 45000);
+    try {
+      const multipart = request instanceof FormData;
+      const response = await fetch(apiURL(path), {method: "POST", signal: controller.signal,
+        headers: multipart ? {} : {"Content-Type": "application/json"},
+        body: multipart ? request : JSON.stringify(request)});
+      if (!response.ok) {
+        let message = "Request failed (" + response.status + ").";
+        try {
+          const payload = await response.json();
+          if (typeof payload.detail === "string") message = payload.detail;
+          else if (Array.isArray(payload.detail)) message = payload.detail.map((item) => item.msg).join("; ");
+        } catch (_) { /* keep status-based error */ }
+        throw new Error(message);
+      }
+      if (format === "pdf") {
+        if (!response.headers.get("Content-Type")?.startsWith("application/pdf")) {
+          throw new Error("Backend did not return a PDF.");
+        }
+        return await response.blob();
+      }
+      return await response.json();
+    } catch (error) {
+      if (error.name === "AbortError") throw new Error("The backend did not respond in time. Try a smaller score.");
+      if (error instanceof TypeError) throw new Error("Cannot reach the backend. Check the API URL and connection.");
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function showPage(index) {
+    if (state.pageUrl) URL.revokeObjectURL(state.pageUrl);
+    state.page = index;
+    state.pageUrl = URL.createObjectURL(new Blob([state.result.pages_svg[index]], {type: "image/svg+xml"}));
+    $("score-page").src = state.pageUrl; // Never inject SVG markup into the document.
+    $("score-page").alt = "Staff score, page " + (index + 1);
+    $("score-page").hidden = false;
+    $("score-placeholder").hidden = true;
+    $("page-controls").hidden = false;
+    $("zoom-controls").hidden = false;
+    $("score-page").style.width = $("score-zoom").value + "%";
+    $("page-label").textContent = (index + 1) + " / " + state.result.page_count;
+    $("score-viewport").scrollTop = 0;
+    updateControls();
+  }
+  function download(blob, suffix) {
+    const base = (state.scoreRequest?.title || "sheet2tonic-staff").replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 100);
+    const link = document.createElement("a");
+    const url = URL.createObjectURL(blob);
+    link.href = url; link.download = (base || "sheet2tonic-staff") + suffix;
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  function formatEvents(request) {
+    return request.voices.map((v) => cap(v.name) + "\n" +
+      v.measures.map((m, i) => (i + 1) + ". " + m).join("\n")).join("\n\n");
+  }
+
+  $("reverse-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (state.busy) return;
+    resetPreview();
+    try {
+      const request = buildRequest();
+      setBusy(true); status("editor-status", "Engraving validated notation…");
+      const result = await api("/render", request);
+      if (!result?.score?.musicxml_text || !Array.isArray(result.pages_svg) ||
+          !result.pages_svg.length || result.pages_svg.length !== result.page_count ||
+          result.pages_svg.some((page) => typeof page !== "string")) {
+        throw new Error("The backend returned an invalid staff preview.");
+      }
+      state.result = result; state.scoreRequest = request;
+      $("preview-meta").textContent = request.key_signature + " · " + request.time_signature + " · " +
+        result.score.voices + " voice(s) · " + result.score.measures + " measure(s)";
+      showPage(0);
+      status("editor-status", "Score engraved. Review the preview before downloading.");
+    } catch (error) {
+      status("editor-status", error.message, true);
+    } finally { setBusy(false); }
+  });
+  $("normalize-score").addEventListener("click", async () => {
+    if (state.busy) return;
+    $("normalize-result").hidden = true; state.normalized = null;
+    try {
+      const request = buildRequest();
+      setBusy(true); status("editor-status", "Validating rhythm and pitches…");
+      state.normalized = await api("/normalize", request);
+      $("normalize-text").textContent = formatEvents(state.normalized);
+      $("normalize-result").hidden = false;
+      status("editor-status", "Explicit events are ready for review.");
+    } catch (error) { status("editor-status", error.message, true); }
+    finally { setBusy(false); }
+  });
+  $("apply-normalized").addEventListener("click", () => {
+    if (!state.normalized || state.busy) return;
+    const request = state.normalized; useRequest(request);
+    status("editor-status", "Validated events copied to the editor. Engrave to preview.");
+  });
+  $("score-zoom").addEventListener("change", () => {
+    $("score-page").style.width = $("score-zoom").value + "%";
+    $("score-viewport").scrollLeft = 0;
+  });
+  $("prev-page").addEventListener("click", () => showPage(state.page - 1));
+  $("next-page").addEventListener("click", () => showPage(state.page + 1));
+  $("download-musicxml").addEventListener("click", () => {
+    if (state.result && !state.busy) download(new Blob([state.result.score.musicxml_text],
+      {type: "application/vnd.recordare.musicxml+xml"}), ".musicxml");
+  });
+  $("download-staff-pdf").addEventListener("click", async () => {
+    if (!state.scoreRequest || state.busy) return;
+    try {
+      setBusy(true); status("preview-status", "Preparing staff PDF…");
+      download(await api("/export-pdf", state.scoreRequest, "pdf"), ".pdf");
+      status("preview-status", "PDF download requested.");
+    } catch (error) { status("preview-status", error.message, true); }
+    finally { setBusy(false); }
+  });
+  $("load-example").addEventListener("click", () => {
+    useRequest({title: "Scale exercise", key_signature: "C major", time_signature: "4/4", rhythm_format: "traditional",
+      voices: [{name: "soprano", measures: ["d : r | m : f", "s : - | m : r"]},
+        {name: "alto", measures: ["s, : - | d : -", "m : - | d : -"]},
+        {name: "tenor", measures: ["m, : - | r, : -", "d, : - | r, : -"]},
+        {name: "bass", measures: ["d,, : - | s,, : -", "d,, : - | s,, : -"]}]});
+    resetAI(); status("editor-status", "Original scale example loaded.");
+  });
+  $("editor-fields").addEventListener("input", () => {
+    updateVoices(); resetPreview("Input changed. Engrave again to update the preview.");
+    status("editor-status", "");
+  });
+  for (const id of ["key-signature", "time-signature"]) $(id).addEventListener("change", resetAI);
+  for (const check of checks) check.addEventListener("change", resetAI);
+  $("ai-file").addEventListener("change", () => {
+    if (state.imageUrl) URL.revokeObjectURL(state.imageUrl);
+    $("ai-image").hidden = true; $("ai-image").removeAttribute("src"); state.imageUrl = null;
+    $("ai-consent").checked = false;
+    resetAI();
+    const image = $("ai-file").files[0];
+    if (image && ["image/png", "image/jpeg"].includes(image.type) && image.size <= 4 * 1024 * 1024) {
+      state.imageUrl = URL.createObjectURL(image);
+      $("ai-image").src = state.imageUrl; $("ai-image").hidden = false;
+    } else if (image) status("ai-status", "Choose a JPEG or PNG image up to 4 MiB.", true);
+    updateControls();
+  });
+  $("ai-measures").addEventListener("input", resetAI);
+  $("ai-consent").addEventListener("change", updateControls);
+  $("ai-confirm").addEventListener("change", updateControls);
+  $("recognize-image").addEventListener("click", async () => {
+    if (state.busy || !$("ai-consent").checked) return;
+    resetAI();
+    try {
+      const file = $("ai-file").files[0];
+      if (!file || !["image/jpeg", "image/png"].includes(file.type) || file.size > 4 * 1024 * 1024) {
+        throw new Error("Choose a JPEG or PNG image up to 4 MiB.");
+      }
+      const selected = activeVoices(), count = Number($("ai-measures").value);
+      if (!selected.length || !Number.isInteger(count) || count < 1 || count > 16) {
+        throw new Error("Choose voices and enter a measure count between 1 and 16.");
+      }
+      const data = new FormData();
+      data.append("file", file); data.append("key_signature", $("key-signature").value);
+      data.append("time_signature", $("time-signature").value); data.append("voice_names", selected.join(","));
+      data.append("expected_measures", String(count)); data.append("allow_ai", "true");
+      setBusy(true); status("ai-status", "Recognizing uploaded notation. A billed request may be used…");
+      const result = await api("/recognize-image", data);
+      $("ai-draft").textContent = result.draft.voices.map((v) => cap(v.name) + "\n" + v.measures.map((m,i) =>
+        (i+1) + ". " + (m.notation || "[Unreadable]") + (m.issue ? " — " + m.issue : "")).join("\n")).join("\n\n");
+      $("ai-issues").replaceChildren();
+      for (const issue of result.issues) {
+        const li = document.createElement("li"); li.textContent = issue; $("ai-issues").append(li);
+      }
+      state.candidate = result.candidate || null;
+      $("ai-review").hidden = false;
+      $("ai-confirm-label").hidden = !state.candidate; $("apply-ai").hidden = !state.candidate;
+      status("ai-status", state.candidate ? "Review the draft before copying it into the editor." :
+        "Some readings require correction. Enter corrected notation manually; no score was generated.");
+    } catch (error) { status("ai-status", error.message, true); }
+    finally { setBusy(false); }
+  });
+  $("apply-ai").addEventListener("click", () => {
+    if (state.busy || !state.candidate || !$("ai-confirm").checked) return;
+    useRequest({...state.candidate, title: $("score-title").value.trim()});
+    resetAI(); status("editor-status", "Reviewed AI events copied to the editor. Edit if needed and engrave explicitly.");
+  });
+
+  updateVoices(); updateControls();
+})();
