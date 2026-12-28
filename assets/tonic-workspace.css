@@ -70,3 +70,13 @@
 #ai-guide-image {width:100%;height:auto;max-height:none;margin:0;border-radius:0;pointer-events:none}
 #ai-region-box {position:absolute;border:2px solid var(--accent-2);background:rgba(47,109,180,.12);pointer-events:none;box-sizing:border-box}
 #ai-image {max-height:420px}
+
+
+#ai-source-view {position:relative;width:fit-content;max-width:100%;margin:8px auto}
+#ai-source-view.isolated #ai-image {display:block;width:100%;height:auto;max-height:none;margin:0;object-fit:contain}
+#ai-row-overlay {position:absolute;inset:0;pointer-events:none}
+.ai-row-band {position:absolute;left:0;right:0;border:2px solid #2563eb;background:#2563eb12;box-sizing:border-box}
+.ai-row-band span {position:absolute;right:0;top:0;background:#183c86;color:white;font-size:12px;padding:1px 5px}
+.ai-row-editor {display:grid;grid-template-columns:minmax(70px,1fr) repeat(2,minmax(0,1fr));align-items:center;gap:8px;margin:8px 0}
+.ai-row-editor input {width:100%;min-width:0}
+#ai-row-settings {margin:12px 0}
