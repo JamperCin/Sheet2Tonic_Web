@@ -1,5 +1,5 @@
 // Retry only status reads. Repeating the upload could create a second job.
-async function readJobStatus(url, deadline, onRetry) {
+async function readJobStatus(url, jobToken, deadline, onRetry) {
   const delays = [1000, 2000, 4000];
   const transient = [408, 429, 500, 502, 503, 504];
   const timeout = () => new Error("Conversion timed out. Try a shorter score or MusicXML.");
@@ -10,7 +10,7 @@ async function readJobStatus(url, deadline, onRetry) {
     let response;
     let payload;
     try {
-      response = await fetch(url, { signal: AbortSignal.timeout(Math.min(20000, remaining)) });
+      response = await fetch(url, { headers: {"X-Job-Token":jobToken}, cache:"no-store", redirect:"error", signal: AbortSignal.timeout(Math.min(20000, remaining)) });
       if (!transient.includes(response.status)) {
         payload = await response.json();
       }
@@ -39,4 +39,14 @@ async function readJobStatus(url, deadline, onRetry) {
     onRetry(Math.ceil(delay / 1000));
     await new Promise(resolve => setTimeout(resolve, delay));
   }
+}
+
+
+// The terminal result is already in client memory. Best-effort removal of
+// the server copy; fixed server expiry covers loss of connection.
+async function releaseJobResult(url, jobToken) {
+  try {
+    await fetch(url, {method:"DELETE", headers:{"X-Job-Token":jobToken},
+                      cache:"no-store", redirect:"error", signal:AbortSignal.timeout(4000)});
+  } catch { /* Retention expiry remains in effect. */ }
 }

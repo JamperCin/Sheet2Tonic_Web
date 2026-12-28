@@ -1025,14 +1025,19 @@ async function renderSheetMusicPreview(xmlText, reason = "preview") {
   }
 }
 
-async function pollJob(jobId) {
+async function pollJob(jobId, jobToken) {
+  if (!/^[0-9a-f]{32}$/.test(jobId) || !/^[A-Za-z0-9_-]{43}$/.test(jobToken)) {
+    throw new Error("The conversion service returned an incompatible job credential.");
+  }
+  const jobUrl = `${API_BASE}/jobs/${jobId}`;
   const start = Date.now();
   while (activeJobId === jobId) {
     const payload = await readJobStatus(
-      `${API_BASE}/jobs/${jobId}`,
+      jobUrl, jobToken,
       start + 240000,
       seconds => setStatus(`Connection interrupted. Checking progress again in ${seconds}s…`)
     );
+    if (payload.job_id !== jobId) throw new Error("Unexpected conversion job response.");
     const elapsed = Date.now() - start;
 
     if (payload.status === "queued" && elapsed > 30000) {
@@ -1042,10 +1047,12 @@ async function pollJob(jobId) {
     updateProgress(payload.progress, payload.current_step);
 
     if (payload.status === "completed") {
+      await releaseJobResult(jobUrl, jobToken);
       return payload;
     }
 
     if (payload.status === "failed") {
+      await releaseJobResult(jobUrl, jobToken);
       throw new Error(payload.error || payload.current_step || "Conversion failed.");
     }
 
@@ -1161,7 +1168,7 @@ form.addEventListener("submit", async (event) => {
 
     activeJobId = createPayload.job_id;
     updateProgress(createPayload.progress, createPayload.current_step);
-    const payload = await pollJob(createPayload.job_id);
+    const payload = await pollJob(createPayload.job_id, createPayload.job_token);
     const baseline=payload.result;
     const controller=new AbortController();
     skipReview.onclick=()=>controller.abort();
@@ -1592,3 +1599,4 @@ if (location.origin === "http://127.0.0.1:3000" && API_BASE === "http://127.0.0.
   reviewLink.rel = "noopener";
   document.querySelector(".panel-input").append(reviewLink);
 }
+

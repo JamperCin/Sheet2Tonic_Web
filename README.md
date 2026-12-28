@@ -106,3 +106,19 @@ Set `WEB_ADMIN_CORRECTION_FIXTURE` to a new local file path when running the
 browser smoke test to capture its actual counts-only correction download.
 The matching admin smoke test accepts this file via
 `ADMIN_CORRECTION_FIXTURE`; neither test needs live AI or source-score data.
+
+### Private conversion jobs
+
+The research staff-to-tonic client now requires a matching job-credential
+backend. The create response contains a per-job credential used in
+`X-Job-Token` for status reads. On completed/failed results the UI attempts
+to delete the server record after receiving it. The credential is not
+stored in browser storage or put into a URL; the server TTL covers
+abandoned jobs or failed cleanup. A browser refresh cannot resume a job
+without its credential. This is job-scoped access, not a signed-in user
+account. Old clients cannot poll jobs from the new backend. Coordinate
+the deployment with the matching API and worker.
+
+Local integrated check (with the sibling backend on port 8001 and web
+preview running): `PYTHONPATH=/path/to/backend python tests/job_access_smoke.py`.
+This uses an original synthetic exercise and no provider calls.
