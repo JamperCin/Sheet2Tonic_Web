@@ -177,6 +177,11 @@
             <h3>Recognition draft</h3>
             <p class="reverse-hint">Compare the draft with the original image. Unreadable or mismatched measures can be corrected below or manually in the editor.</p>
             <ul id="ai-issues"></ul>
+            <details id="ai-diagnostics" hidden>
+              <summary>Measure validation checks</summary>
+              <p class="reverse-hint">These are syntax and layout checks only, not recognition accuracy. A standalone check cannot establish boundary ties or source correctness.</p>
+              <ul id="ai-diagnostic-rows"></ul>
+            </details>
             <pre id="ai-draft"></pre>
             <label id="ai-confirm-label" class="reverse-consent" hidden>
               <input type="checkbox" id="ai-confirm">
