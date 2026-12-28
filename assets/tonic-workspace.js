@@ -227,7 +227,7 @@
         (name === "bass" ? "d,, : - | s,, : -" : "d : r | m : f") : "d:1 r:1 m:1 f:1";
     }
     $("rhythm-hint").textContent = $("rhythm-format").value === "traditional" ?
-      "Use : between beats, | at the midpoint, . for half-beats, spaced commas for subdivisions, R for rests, - for sustain (including at the start of the next measure). Attached commas mark lower octaves." :
+      "Use : between beats, | at the midpoint, . for half-beats, spaced commas for subdivisions, R for rests, - for sustain (including at the start of the next measure). Attached commas mark lower octaves. Off-beat sustains crossing the next grid pulse are written as ties; use explicit durations for exact source glyphs." :
       "Write syllable:duration in quarter lengths, e.g. d:2~ d:2 for one tied note. ~ ties to the next identical pitch in the same voice, even across measures. Use R:1 for a rest.";
   }
   function resetPreview(message = "") {
