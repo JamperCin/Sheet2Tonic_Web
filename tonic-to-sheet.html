@@ -144,7 +144,15 @@
             <button id="prepare-pdf-page" type="button" class="btn btn-secondary">Prepare page</button>
             <p id="ai-pdf-meta" class="reverse-hint" role="status"></p>
           </div>
-          <img id="ai-image" alt="Uploaded tonic notation for comparison" hidden>
+          <div id="ai-source-view"><img id="ai-image" alt="Uploaded tonic notation for comparison" hidden><div id="ai-row-overlay" aria-hidden="true" hidden></div></div>
+          <section id="ai-row-settings" hidden>
+            <label class="reverse-consent"><input id="ai-isolate-voices" type="checkbox"><span>Assign individual voice rows in this single-system region</span></label>
+            <div id="ai-row-controls" hidden>
+              <p class="reverse-hint">Mark each selected voice’s complete row using top and bottom percentages of the prepared image. Include all notes, octave marks and rhythm punctuation. Rows must not overlap.</p>
+              <div id="ai-row-editors"></div>
+              <p id="ai-row-feedback" class="reverse-hint" role="status"></p>
+            </div>
+          </section>
           <details>
             <summary>Recognition source conventions (optional)</summary>
             <p class="reverse-hint">These settings apply only to the source being recognized, not the existing explicit editor. Change them only when verified.</p>
@@ -160,7 +168,7 @@
           </label>
           <label class="reverse-consent">
             <input type="checkbox" id="ai-consent">
-            <span>I agree to send the previewed image to OpenAI for recognition. This may use a billed API request.</span>
+            <span id="ai-consent-text">I agree to send the previewed image to OpenAI for recognition. This may use a billed API request.</span>
           </label>
           <button id="recognize-image" type="button" class="btn btn-secondary" disabled>Recognize previewed image</button>
           <p id="ai-status" role="status" aria-live="polite" class="reverse-status"></p>
