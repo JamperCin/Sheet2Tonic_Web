@@ -114,6 +114,8 @@
         <details class="reverse-ai">
           <summary>Recognize tonic PDF or image with AI (experimental)</summary>
           <p class="reverse-hint">Choose a JPEG or PNG up to 4 MiB, or a PDF up to 12 MiB and 64 pages. Preview one PDF page at a time; preparation sends the PDF to the Sheet2Tonic backend, not OpenAI. Set the key, meter and voices above. AI image recognition currently requires full measures; use exact import or typed input for pickups. Review all notes, rhythms and octaves against the source; nothing is converted automatically.</p>
+          <p id="ai-availability" class="reverse-status" role="status">Recognition configuration not checked.</p>
+          <button id="check-ai-availability" class="btn btn-secondary" type="button">Check recognition availability</button>
           <label class="reverse-field">Source PDF or image
             <input id="ai-file" class="text-input" type="file" accept="application/pdf,.pdf,image/png,image/jpeg">
           </label>
