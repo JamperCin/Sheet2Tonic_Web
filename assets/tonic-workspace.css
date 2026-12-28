@@ -85,3 +85,8 @@
 .ai-row-choose select {width:100%;min-width:0}
 .ai-row-proposal {position:absolute;left:0;right:0;border:2px dashed #a36116;background:#e4ae3a12;box-sizing:border-box}
 .ai-row-proposal span {position:absolute;right:0;top:0;background:#81520d;color:white;font-size:11px;padding:1px 5px;line-height:1.2}
+
+.reverse-correction {margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.reverse-correction textarea {width:100%;min-width:0;resize:vertical}
+.reverse-correction ul {max-height:230px;overflow:auto}
+.reverse-correction h4 {margin:12px 0 4px}
