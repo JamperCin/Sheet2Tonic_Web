@@ -6,6 +6,7 @@ Requires playwright and a Chromium installation. AI is not enabled or billed.
 import os
 import base64
 import json
+import re
 import fitz
 from pathlib import Path
 from copy import deepcopy
@@ -531,6 +532,27 @@ def main():
         expect(page.locator("#ai-suggested-region option")).to_have_count(3)
         expect(page.locator("#ai-suggestion-hint")).to_contain_text("connected multi-row frames")
         expect(page.locator("#recognize-image")).to_be_disabled()
+        # The recovery option is separate from consent to send notation to
+        # the model, and never carries to a newly selected document.
+        damaged=re.sub(rb"startxref\s+\d+",b"startxref\n1",connected_pdf)
+        page.locator("#ai-file").set_input_files({"name":"damaged.pdf","mimeType":"application/pdf","buffer":damaged})
+        expect(page.locator("#ai-recovery")).not_to_be_checked()
+        page.locator("#prepare-pdf-page").click()
+        expect(page.locator("#ai-status")).to_contain_text("needs structural recovery",timeout=45000)
+        expect(page.locator("#recognize-image")).to_be_disabled()
+        page.locator("#ai-recovery").check()
+        page.locator("#prepare-pdf-page").click()
+        expect(page.locator("#ai-pdf-meta")).to_contain_text("Recovery preview",timeout=45000)
+        expect(page.locator("#ai-consent")).not_to_be_checked()
+        page.locator("#ai-suggested-region").select_option("0")
+        page.locator("#prepare-pdf-page").click()
+        expect(page.locator("#ai-pdf-meta")).to_contain_text("selected region",timeout=45000)
+        expect(page.locator("#ai-pdf-meta")).to_contain_text("Recovery preview")
+        expect(page.locator("#recognize-image")).to_be_disabled()
+        page.locator("#ai-recovery").uncheck()
+        expect(page.locator("#recognize-image")).to_be_disabled()
+        page.locator("#prepare-pdf-page").click()
+        expect(page.locator("#ai-status")).to_contain_text("needs structural recovery",timeout=45000)
         page.locator("#load-example").click()
         page.locator("#render-score").click()
         expect(page.locator("#score-page")).to_be_visible(timeout=45000)
