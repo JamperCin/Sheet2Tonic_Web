@@ -339,6 +339,38 @@ def main():
         expect(page.locator("#recognize-image")).to_be_disabled()
         page.locator("#pickup-duration").fill("")
         page.locator("#closing-duration").fill("")
+        # Real disabled backend: check uses GET only and a recognition attempt
+        # cannot upload despite consent. The synthetic route sees no calls.
+        page.locator("#check-ai-availability").click()
+        expect(page.locator("#ai-availability")).to_contain_text("disabled")
+        page.locator("#ai-consent").check()
+        page.locator("#recognize-image").click()
+        expect(page.locator("#ai-status")).to_contain_text("No image uploaded")
+        expect(page.locator("#ai-consent")).not_to_be_checked()
+        assert not calls
+        configuration = {"state":"configured","review_required":True,"voice_row_isolation":True,
+                         "row_candidate_method":"ink_bands","max_row_candidates":10,
+                         "correction_review_version":1,"draft_diagnostics_version":1,
+                         "max_image_bytes":4194304,"max_measures":16}
+        mode = "incompatible"
+        status_checks = []
+        def status_reply(route):
+            assert route.request.method == "GET" and route.request.post_data is None
+            status_checks.append(mode)
+            result = dict(configuration)
+            if mode == "incompatible": result["review_required"] = False
+            if mode == "limited": result["max_image_bytes"] = 1
+            route.fulfill(status=200,content_type="application/json",body=json.dumps(result))
+        page.route("**/tonic-to-sheet/recognition-status",status_reply)
+        for mode in ("incompatible","limited"):
+            page.locator("#ai-consent").check()
+            page.locator("#recognize-image").click()
+            expect(page.locator("#ai-status")).to_contain_text("No image uploaded")
+            expect(page.locator("#ai-consent")).not_to_be_checked()
+            assert not calls
+        mode = "configured"
+        page.locator("#check-ai-availability").click()
+        expect(page.locator("#ai-availability")).to_contain_text("accuracy are not verified")
         page.locator("#ai-consent").check()
         page.locator("#recognize-image").click()
         expect(page.locator("#ai-review")).to_be_visible()
@@ -357,12 +389,19 @@ def main():
         review = json.loads(Path(exported.value.path()).read_text())
         assert review["metrics"]["pitch_at_onset"]["matched"] == 3
         assert "corrected" not in review and "draft" not in review and "s:1" not in str(review)
+        # Optional local cross-application handoff: only the actual downloaded
+        # counts-only report, exclusively created, never draft/source contents.
+        if os.getenv("WEB_ADMIN_CORRECTION_FIXTURE"):
+            fd = os.open(os.environ["WEB_ADMIN_CORRECTION_FIXTURE"], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as output:
+                json.dump(review, output)
         page.locator("#ai-correction-soprano").fill("d:1 r:1 m:1 f:1")
         expect(page.locator("#ai-correction-confirm")).not_to_be_checked()
         expect(page.locator("#ai-correction-result")).to_be_hidden()
         page.locator("#ai-confirm").check()
         page.locator("#apply-ai").click()
         assert len(calls) == 1
+        assert status_checks == ["incompatible","limited","configured","configured"]
         expect(page.locator("#voice-soprano")).to_have_value("d:1 r:1 m:1 f:1")
         expect(page.locator("#score-placeholder")).to_be_visible()
         # Actual PDF preparation, followed by two individually consented
