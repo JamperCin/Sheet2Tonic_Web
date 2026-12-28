@@ -8,7 +8,7 @@
   const activeVoices = () => voices.filter((name) => checks.find((c) => c.dataset.voice === name).checked);
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
   const state = {busy: false, result: null, scoreRequest: null, normalized: null, candidate: null,
-    page: 0, pageUrl: null, imageUrl: null, imageFile: null, preparedRegion: false, pdfFile: null, pdfCount: 0, guideUrl: null, suggestions: [], importText: null, importParts: [], importCandidate: null};
+    page: 0, pageUrl: null, imageUrl: null, imageFile: null, preparedRegion: false, rowCandidates: [], preparedHeight: 0, pdfFile: null, pdfCount: 0, guideUrl: null, suggestions: [], importText: null, importParts: [], importCandidate: null};
   const major = ["C","G","D","A","E","B","F#","C#","F","Bb","Eb","Ab","Db","Gb","Cb"];
   const minor = ["A","E","B","F#","C#","G#","D#","A#","D","G","C","F","Bb","Eb","Ab"];
   for (const [names, mode] of [[major, "major"], [minor, "minor"]]) {
@@ -79,6 +79,21 @@
     group.className = "ai-row-editor";
     const heading = document.createElement("strong");
     heading.textContent = cap(name); group.append(heading);
+    const choose = document.createElement("label");
+    choose.className = "reverse-field ai-row-choose";
+    choose.textContent = cap(name) + " suggested row";
+    const picker = document.createElement("select");
+    picker.className = "text-input"; picker.id = "ai-row-" + name + "-candidate";
+    picker.add(new Option("Set manually", ""));
+    picker.addEventListener("change", () => {
+      const chosen = picker.value === "" ? null : state.rowCandidates[Number(picker.value)];
+      if (chosen) {
+        const row = rowEditors.get(name);
+        row.top.value = String(chosen.top / 10); row.bottom.value = String(chosen.bottom / 10);
+      }
+      rowSelectionChanged();
+    });
+    choose.append(picker); group.append(choose);
     const fields = {};
     for (const edge of ["top","bottom"]) {
       const label = document.createElement("label");
@@ -86,16 +101,40 @@
       const input = document.createElement("input");
       input.className = "text-input"; input.type = "number"; input.min = "0"; input.max = "100"; input.step = "1";
       input.id = "ai-row-" + name + "-" + edge;
-      input.addEventListener("input", rowSelectionChanged);
+      input.addEventListener("input", () => { picker.value = ""; rowSelectionChanged(); });
       label.append(input); group.append(label); fields[edge] = input;
     }
     $("ai-row-editors").append(group);
-    rowEditors.set(name, {group, ...fields});
+    rowEditors.set(name, {group, picker, choose, ...fields});
   }
   let rowVoiceKey = "";
   function clearVoiceRows() {
     $("ai-isolate-voices").checked = false;
-    for (const row of rowEditors.values()) row.top.value = row.bottom.value = "";
+    for (const row of rowEditors.values()) { row.top.value = row.bottom.value = ""; row.picker.value = ""; }
+  }
+  function readRowCandidates(result, region) {
+    const list = Object.hasOwn(result, "row_candidates") ? result.row_candidates : [];
+    const method = result.row_candidate_method ?? null;
+    if (!Array.isArray(list) || list.length > 10 || (!region && list.length) ||
+        (list.length ? method !== "ink_bands" : method !== null)) throw new Error("Invalid row candidate metadata.");
+    let previous = 0;
+    for (const row of list) {
+      if (!row || Object.keys(row).length !== 2 || !Number.isInteger(row.top) || !Number.isInteger(row.bottom) ||
+          row.top % 10 || row.bottom % 10 || row.top < previous || row.bottom > 1000 || row.bottom-row.top < 20 ||
+          Math.floor(result.height*row.bottom/1000)-Math.floor(result.height*row.top/1000) < 12)
+        throw new Error("Invalid row candidate metadata.");
+      previous = row.bottom;
+    }
+    return list;
+  }
+  function setRowCandidates(candidates, height = 0) {
+    state.rowCandidates = candidates;
+    state.preparedHeight = height;
+    for (const row of rowEditors.values()) {
+      row.picker.replaceChildren(new Option("Set manually", ""));
+      candidates.forEach((band,i) => row.picker.add(new Option("Row " + (i+1) + " · " + band.top/10 + "–" + band.bottom/10 + "%", String(i))));
+      row.choose.hidden = !candidates.length;
+    }
   }
   function syncVoiceRows() {
     const names = activeVoices();
@@ -114,6 +153,7 @@
       if (!/^\d{1,3}$/.test(row.top.value) || !/^\d{1,3}$/.test(row.bottom.value)) throw new Error("Enter both edges of each voice row as whole percentages.");
       const top = Number(row.top.value) * 10, bottom = Number(row.bottom.value) * 10;
       if (top < 0 || bottom > 1000 || bottom - top < 20) throw new Error("Each row must be at least 2% high and within the image.");
+      if (Math.floor(state.preparedHeight*bottom/1000)-Math.floor(state.preparedHeight*top/1000) < 12) throw new Error("Each row must be at least 12 pixels high.");
       rows[name] = {top, bottom};
     }
     const ordered = Object.values(rows).sort((a,b) => a.top-b.top);
@@ -127,6 +167,9 @@
     $("ai-source-view").classList.toggle("isolated", selected);
     $("ai-row-overlay").hidden = !selected;
     $("ai-row-overlay").replaceChildren();
+    $("ai-row-candidate-hint").textContent = state.rowCandidates.length ?
+      state.rowCandidates.length + " visual row candidates. These may include lyrics, labels or other non-voice content. Assign each voice yourself, or set its edges manually." :
+      "No reliable row candidates. Set the row edges manually.";
     $("ai-consent-text").textContent = selected ?
       "I agree to send only the selected voice strips to OpenAI for recognition. Sheet2Tonic receives the prepared image. This may use a billed API request." :
       "I agree to send the previewed image to OpenAI for recognition. This may use a billed API request.";
@@ -143,6 +186,12 @@
       $("ai-row-feedback").textContent = "Check the labeled strips against the original before consenting.";
       return true;
     } catch (error) {
+      if (selected) state.rowCandidates.forEach((row,i) => {
+        const band = document.createElement("div"); band.className = "ai-row-proposal";
+        band.style.top = row.top/10 + "%"; band.style.height = (row.bottom-row.top)/10 + "%";
+        const label = document.createElement("span"); label.textContent = "Row " + (i+1);
+        band.append(label); $("ai-row-overlay").append(band);
+      });
       $("ai-row-feedback").textContent = error.message;
       return false;
     }
@@ -214,7 +263,7 @@
     for (const id of ["render-score", "normalize-score", "load-example",
                       "ai-file", "ai-measures", "ai-confirm", "ai-pdf-page", "ai-recovery", "ai-blank-rests", "ai-region-enabled", "ai-suggested-region", ...regionEdges.map(edge => "ai-region-" + edge), ...digits.map((_,i) => "ai-digit-offset-" + i), ...voices.map(name => "ai-source-octave-" + name)]) $(id).disabled = b;
     $("ai-isolate-voices").disabled = b;
-    for (const row of rowEditors.values()) row.top.disabled = row.bottom.disabled = b;
+    for (const row of rowEditors.values()) { row.top.disabled = row.bottom.disabled = b; row.picker.disabled = b; }
     const rowsValid = updateRowGuide();
     $("ai-consent").disabled = b || !state.imageFile || !rowsValid;
     $("prepare-pdf-page").disabled = b || !state.pdfFile;
@@ -547,7 +596,7 @@
   for (const id of ["pickup-duration", "closing-duration"]) $(id).addEventListener("input", rowSelectionChanged);
   for (const check of checks) check.addEventListener("change", resetAI);
   function clearSourceImage() {
-    state.preparedRegion = false; clearVoiceRows();
+    state.preparedRegion = false; clearVoiceRows(); setRowCandidates([]);
     if (state.imageUrl) URL.revokeObjectURL(state.imageUrl);
     state.imageUrl = null; state.imageFile = null;
     $("ai-image").hidden = true; $("ai-image").removeAttribute("src");
@@ -715,6 +764,7 @@
         throw new Error("Backend returned invalid prepared-page data.");
       }
       const suggestions = readSuggestions(result, region);
+      const rowCandidates = readRowCandidates(result, region);
       const bytes = Uint8Array.from(atob(result.image_base64), char => char.charCodeAt(0));
       if (!bytes.length || bytes.length > 4 * 1024 * 1024) throw new Error("Invalid prepared image size.");
       const file = new File([bytes], "prepared-page-" + page + (region ? "-region" : "") + (result.mime_type === "image/png" ? ".png" : ".jpg"), {type: result.mime_type});
@@ -725,6 +775,7 @@
       state.pdfCount = result.page_count; $("ai-pdf-page").max = String(result.page_count);
       if (!region) showGuide(file, suggestions);
       state.preparedRegion = Boolean(region);
+      setRowCandidates(rowCandidates, result.height);
       showSourceImage(file);
       $("ai-pdf-meta").textContent = "Page " + page + " of " + result.page_count + (region ? " · selected region" : " · full page") + (result.repaired_document ? " — Recovery preview: verify the original page count and content carefully; export a clean PDF if incomplete." : "");
       status("ai-status", !region && suggestions.list.length ? "Page prepared. Choose a suggested region, or inspect the full page before consenting to recognition." : "Page prepared. Inspect the image before consenting to recognition.");
