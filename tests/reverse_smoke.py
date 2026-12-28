@@ -294,6 +294,7 @@ def main():
         # Simulate a recognition draft without contacting OpenAI.
         calls = []
         uploads = []
+        wrong_mapping = False
         def draft(route):
             calls.append(route.request.url)
             uploads.append(route.request.post_data_buffer or b"")
@@ -301,11 +302,14 @@ def main():
                 "draft": {"voices": [{"name": "soprano", "measures": [
                     {"notation": "d : r | m : f", "issue": ""}]}], "issues": []},
                 "review_required": True, "issues": [],
+                "voice_rows": ({"soprano": {"top": 200 if wrong_mapping else 100, "bottom": 900}}
+                               if route.request.url.endswith("/recognize-voice-rows") else None),
                 "candidate": {"key_signature": "C major", "time_signature": "4/4",
                     "rhythm_format": "explicit", "title": "",
                     "voices": [{"name": "soprano", "measures": ["d:1 r:1 m:1 f:1"]}]}
             }))
         page.route("**/tonic-to-sheet/recognize-image", draft)
+        page.route("**/tonic-to-sheet/recognize-voice-rows", draft)
         for name in ("alto", "tenor", "bass"):
             page.locator(f"[data-voice={name}]").uncheck()
         page.locator("#ai-file").set_input_files({"name": "exercise.png", "mimeType": "image/png",
@@ -392,6 +396,19 @@ def main():
         expect(page.locator("#ai-pdf-meta")).to_contain_text("selected region", timeout=45000)
         expect(page.locator("#ai-image")).to_be_visible()
         expect(page.locator("#recognize-image")).to_be_disabled()
+        expect(page.locator("#ai-row-settings")).to_be_visible()
+        page.locator("#ai-isolate-voices").check()
+        expect(page.locator("#ai-consent")).to_be_disabled()
+        page.locator("#ai-row-soprano-top").fill("10")
+        page.locator("#ai-row-soprano-bottom").fill("11")
+        expect(page.locator("#ai-consent")).to_be_disabled()
+        page.locator("#ai-row-soprano-bottom").fill("90")
+        expect(page.locator("#ai-consent")).to_be_enabled()
+        expect(page.locator("#ai-row-overlay .ai-row-band")).to_have_count(1)
+        page.locator("#ai-consent").check()
+        page.locator("#ai-row-soprano-top").fill("20")
+        expect(page.locator("#ai-consent")).not_to_be_checked()
+        page.locator("#ai-row-soprano-top").fill("10")
         if os.getenv("SMOKE_CROP_SCREENSHOT"):
             page.locator("#ai-pdf-controls").screenshot(path=os.environ["SMOKE_CROP_SCREENSHOT"])
         page.set_viewport_size({"width": 390, "height": 844})
@@ -402,18 +419,27 @@ def main():
         page.locator(".reverse-ai details > summary").filter(has_text="Recognition source conventions").click()
         page.locator(".reverse-ai details details > summary").filter(has_text="Positioned octave digits").click()
         page.locator("#ai-digit-offset-0").select_option("1")
+        wrong_mapping = True
+        page.locator("#ai-consent").check()
+        page.locator("#recognize-image").click()
+        expect(page.locator("#ai-status")).to_contain_text("different voice-row mapping")
+        expect(page.locator("#ai-review")).to_be_hidden()
+        wrong_mapping = False
         page.locator("#ai-consent").check()
         page.locator("#recognize-image").click()
         expect(page.locator("#ai-review")).to_be_visible()
+        assert calls[-1].endswith("/recognize-voice-rows")
+        assert b'{"soprano":{"top":100,"bottom":900}}' in uploads[-1]
         assert b"prepared-page-2-region.png" in uploads[-1]
         assert '{"¹":1}'.encode() in uploads[-1]
         page.locator("#ai-confirm").check()
         page.locator("#append-ai").click()
         expect(page.locator("#voice-soprano")).to_have_value("d:1 r:1 m:1 f:1\nd:1 r:1 m:1 f:1")
         expect(page.locator("#score-placeholder")).to_be_visible()
-        assert len(calls) == 3
+        assert len(calls) == 4
         page.locator("#ai-pdf-page").fill("3")
         expect(page.locator("#ai-suggestions")).to_be_hidden()
+        expect(page.locator("#ai-row-settings")).to_be_hidden()
         expect(page.locator("#ai-image")).to_be_hidden()
         page.locator("#prepare-pdf-page").click()
         expect(page.locator("#ai-status")).to_contain_text("Choose a valid PDF page.")
