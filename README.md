@@ -90,3 +90,19 @@ use explicit durations for fractional slots. Exact MusicXML import accepts
 a marked first partial measure and a marked complementary closing measure.
 The review, editor, preview, and MusicXML export retain these fields. AI image
 recognition still requires full bars and does not accept partial metadata.
+
+### Recognition preflight (Phase 25)
+
+The optional recognition workspace can check backend configuration without a
+score. Before every recognition upload it checks the uncached status endpoint,
+requires the matching review/diagnostic/row contract, and checks advertised
+limits. Disabled, unavailable, incompatible or not-configured responses stop
+before any image upload; consent must be renewed after a failed preflight.
+Configured means configuration only, not provider health, quota or accuracy.
+No recognition response lacking required diagnostics is applied. PDF
+preparation, exact import and deterministic conversion work independently.
+
+Set `WEB_ADMIN_CORRECTION_FIXTURE` to a new local file path when running the
+browser smoke test to capture its actual counts-only correction download.
+The matching admin smoke test accepts this file via
+`ADMIN_CORRECTION_FIXTURE`; neither test needs live AI or source-score data.
