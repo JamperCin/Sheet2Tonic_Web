@@ -175,7 +175,7 @@
           <p id="ai-status" role="status" aria-live="polite" class="reverse-status"></p>
           <div id="ai-review" hidden>
             <h3>Recognition draft</h3>
-            <p class="reverse-hint">Compare the draft with the original image. Unreadable or mismatched measures must be corrected manually in the editor.</p>
+            <p class="reverse-hint">Compare the draft with the original image. Unreadable or mismatched measures can be corrected below or manually in the editor.</p>
             <ul id="ai-issues"></ul>
             <pre id="ai-draft"></pre>
             <label id="ai-confirm-label" class="reverse-consent" hidden>
@@ -184,6 +184,24 @@
             </label>
             <button id="apply-ai" type="button" class="btn btn-secondary" hidden disabled>Replace editor with reviewed events</button>
             <button id="append-ai" type="button" class="btn btn-secondary" hidden disabled>Append reviewed events to explicit score</button>
+            <details id="ai-correction" class="reverse-correction" hidden>
+              <summary>Correct and validate this draft</summary>
+              <p class="reverse-hint">Enter the verified explicit events, one complete measure per line (for example d:1). Uncertain drafts start blank. Validation sends only the draft and typed events to Sheet2Tonic, not OpenAI. It does not train a model or save a report automatically.</p>
+              <div id="ai-correction-editors"></div>
+              <label class="reverse-consent"><input id="ai-correction-confirm" type="checkbox"><span>I checked these corrected events against the source, including rhythms and octaves.</span></label>
+              <button id="ai-validate-correction" type="button" class="btn btn-secondary" disabled>Validate correction</button>
+              <p id="ai-correction-status" class="reverse-status" role="status"></p>
+              <div id="ai-correction-result" hidden>
+                <h4>Correction comparison</h4>
+                <p id="ai-correction-summary" class="reverse-hint"></p>
+                <ul id="ai-correction-measures"></ul>
+                <div class="reverse-actions">
+                  <button id="ai-use-correction" type="button" class="btn btn-secondary">Replace editor with validated correction</button>
+                  <button id="ai-append-correction" type="button" class="btn btn-secondary">Append validated correction</button>
+                  <button id="ai-export-review" type="button" class="btn btn-secondary">Export counts-only review JSON</button>
+                </div>
+              </div>
+            </details>
             <p class="reverse-hint">Append only when pages are in the correct order, with matching key, meter and voices. Cross-page ties and partial measures require manual editing.</p>
           </div>
         </details>
