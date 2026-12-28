@@ -247,6 +247,7 @@
   }
   function resetAI() {
     state.candidate = null; state.reviewContext = null;
+    $("ai-diagnostics").hidden = true; $("ai-diagnostics").open = false; $("ai-diagnostic-rows").replaceChildren();
     $("ai-correction").hidden = true; $("ai-correction").open = false;
     $("ai-correction-editors").replaceChildren();
     clearCorrection();
@@ -256,6 +257,52 @@
     $("apply-ai").hidden = true; $("append-ai").hidden = true;
     status("ai-status", "");
     updateControls();
+  }
+  const diagnosticStatuses = new Map([
+    ["checked_in_context",["none","Syntax checked in full draft"]],
+    ["standalone_valid",["none","Standalone syntax checked — verify context"]],
+    ["blocked_layout",["layout_mismatch","Layout mismatch — do not assume measure alignment"]],
+    ["blocked_global",["global_issue","Global uncertainty prevents local validation"]],
+    ["unreadable",["empty_notation","Unreadable or empty measure"]],
+    ["reported_uncertain",["model_issue","Source reading uncertain"]],
+    ["needs_context",["preceding_note_required","Needs preceding note / tie context"]]
+  ]);
+  const invalidDiagnosticReasons = new Map([
+    ["rhythm_structure","Check beat count, rhythm or subdivision"],
+    ["register_mapping","Check octave marks or source register mapping"],
+    ["sustain_rule","Check sustain or tie notation"],
+    ["notation_invalid","Check unsupported or invalid notation"]
+  ]);
+  function showDraftDiagnostics(value, selected, count, hasCandidate) {
+    if (value == null) return; // Matching older backend.
+    const exact = (obj, keys) => obj && typeof obj === "object" && !Array.isArray(obj) &&
+      Object.keys(obj).length === keys.length && keys.every(k => Object.hasOwn(obj,k));
+    const allStatus = {candidate_available:"checked_in_context",layout_blocked:"blocked_layout",global_blocked:"blocked_global"};
+    const invalid = () => {throw new Error("Invalid measure diagnostic response.");};
+    if(!exact(value,["version","basis","overall","measures"]) || value.version!==1 ||
+       value.basis!=="deterministic_syntax_only" ||
+       (!Object.hasOwn(allStatus,value.overall) && value.overall!=="local_review_required") ||
+       (value.overall==="candidate_available")!==hasCandidate ||
+       !Array.isArray(value.measures) || value.measures.length!==selected.length*count) invalid();
+    const seen=new Set(), items=[];
+    for(const row of value.measures){
+      if(!exact(row,["voice","measure","status","reason"]) || !selected.includes(row.voice) ||
+         !Number.isInteger(row.measure) || row.measure<1 || row.measure>count)invalid();
+      const id=row.voice+":"+row.measure;
+      if(seen.has(id))invalid();
+      seen.add(id);
+      const rule=diagnosticStatuses.get(row.status);
+      if(row.status==="invalid_notation" ? !invalidDiagnosticReasons.has(row.reason) : !rule || rule[0]!==row.reason) invalid();
+      if(Object.hasOwn(allStatus,value.overall) ? row.status!==allStatus[value.overall] :
+         ["checked_in_context","blocked_layout","blocked_global"].includes(row.status))invalid();
+      const li=document.createElement("li");
+      li.textContent=cap(row.voice)+" · Measure "+row.measure+" — "+
+        (row.status==="invalid_notation"?invalidDiagnosticReasons.get(row.reason):rule[1]);
+      items.push(li);
+    }
+    $("ai-diagnostic-rows").replaceChildren(...items);
+    $("ai-diagnostics").hidden=false;
+    $("ai-diagnostics").open=!hasCandidate;
   }
   function clearCorrection() {
     state.correction = null;
@@ -958,6 +1005,7 @@
       for (const issue of result.issues) {
         const li = document.createElement("li"); li.textContent = issue; $("ai-issues").append(li);
       }
+      showDraftDiagnostics(result.diagnostics, selected, count, !!result.candidate);
       state.candidate = result.candidate || null;
       openCorrection({key_signature:$("key-signature").value,time_signature:$("time-signature").value,
         voice_names:selected,expected_measures:count, ...conventions,draft:result.draft},state.candidate);
