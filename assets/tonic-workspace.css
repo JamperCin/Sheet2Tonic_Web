@@ -80,3 +80,8 @@
 .ai-row-editor {display:grid;grid-template-columns:minmax(70px,1fr) repeat(2,minmax(0,1fr));align-items:center;gap:8px;margin:8px 0}
 .ai-row-editor input {width:100%;min-width:0}
 #ai-row-settings {margin:12px 0}
+
+.ai-row-choose {grid-column:1/-1}
+.ai-row-choose select {width:100%;min-width:0}
+.ai-row-proposal {position:absolute;left:0;right:0;border:2px dashed #a36116;background:#e4ae3a12;box-sizing:border-box}
+.ai-row-proposal span {position:absolute;right:0;top:0;background:#81520d;color:white;font-size:11px;padding:1px 5px;line-height:1.2}
