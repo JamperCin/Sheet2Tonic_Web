@@ -8,7 +8,7 @@
   const activeVoices = () => voices.filter((name) => checks.find((c) => c.dataset.voice === name).checked);
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
   const state = {busy: false, result: null, scoreRequest: null, normalized: null, candidate: null,
-    page: 0, pageUrl: null, imageUrl: null, imageFile: null, pdfFile: null, pdfCount: 0, guideUrl: null, suggestions: [], importText: null, importParts: [], importCandidate: null};
+    page: 0, pageUrl: null, imageUrl: null, imageFile: null, preparedRegion: false, pdfFile: null, pdfCount: 0, guideUrl: null, suggestions: [], importText: null, importParts: [], importCandidate: null};
   const major = ["C","G","D","A","E","B","F#","C#","F","Bb","Eb","Ab","Db","Gb","Cb"];
   const minor = ["A","E","B","F#","C#","G#","D#","A#","D","G","C","F","Bb","Eb","Ab"];
   for (const [names, mode] of [[major, "major"], [minor, "minor"]]) {
@@ -73,11 +73,98 @@
     digits.forEach((digit, i) => $(prefix + i).value = Object.hasOwn(offsets, digit) ? String(offsets[digit]) : "");
   }
 
+  const rowEditors = new Map();
+  for (const name of voices) {
+    const group = document.createElement("div");
+    group.className = "ai-row-editor";
+    const heading = document.createElement("strong");
+    heading.textContent = cap(name); group.append(heading);
+    const fields = {};
+    for (const edge of ["top","bottom"]) {
+      const label = document.createElement("label");
+      label.className = "reverse-field"; label.textContent = cap(edge) + " %";
+      const input = document.createElement("input");
+      input.className = "text-input"; input.type = "number"; input.min = "0"; input.max = "100"; input.step = "1";
+      input.id = "ai-row-" + name + "-" + edge;
+      input.addEventListener("input", rowSelectionChanged);
+      label.append(input); group.append(label); fields[edge] = input;
+    }
+    $("ai-row-editors").append(group);
+    rowEditors.set(name, {group, ...fields});
+  }
+  let rowVoiceKey = "";
+  function clearVoiceRows() {
+    $("ai-isolate-voices").checked = false;
+    for (const row of rowEditors.values()) row.top.value = row.bottom.value = "";
+  }
+  function syncVoiceRows() {
+    const names = activeVoices();
+    const key = names.join(",");
+    if (rowVoiceKey !== key) {
+      rowVoiceKey = key; clearVoiceRows(); $("ai-consent").checked = false;
+    }
+    for (const [name, row] of rowEditors) row.group.hidden = !names.includes(name);
+  }
+  function getVoiceRows() {
+    if (!$("ai-isolate-voices").checked) return null;
+    if (!state.preparedRegion || !activeVoices().length) throw new Error("Prepare a single-system region and select voices.");
+    const rows = {};
+    for (const name of activeVoices()) {
+      const row = rowEditors.get(name);
+      if (!/^\d{1,3}$/.test(row.top.value) || !/^\d{1,3}$/.test(row.bottom.value)) throw new Error("Enter both edges of each voice row as whole percentages.");
+      const top = Number(row.top.value) * 10, bottom = Number(row.bottom.value) * 10;
+      if (top < 0 || bottom > 1000 || bottom - top < 20) throw new Error("Each row must be at least 2% high and within the image.");
+      rows[name] = {top, bottom};
+    }
+    const ordered = Object.values(rows).sort((a,b) => a.top-b.top);
+    if (ordered.some((row,i) => i && ordered[i-1].bottom > row.top)) throw new Error("Voice rows must not overlap.");
+    return rows;
+  }
+  function updateRowGuide() {
+    const selected = state.preparedRegion && $("ai-isolate-voices").checked;
+    $("ai-row-settings").hidden = !state.preparedRegion;
+    $("ai-row-controls").hidden = !selected;
+    $("ai-source-view").classList.toggle("isolated", selected);
+    $("ai-row-overlay").hidden = !selected;
+    $("ai-row-overlay").replaceChildren();
+    $("ai-consent-text").textContent = selected ?
+      "I agree to send only the selected voice strips to OpenAI for recognition. Sheet2Tonic receives the prepared image. This may use a billed API request." :
+      "I agree to send the previewed image to OpenAI for recognition. This may use a billed API request.";
+    try {
+      const rows = getVoiceRows();
+      if (!rows) return true;
+      for (const [name, row] of Object.entries(rows)) {
+        const band = document.createElement("div");
+        band.className = "ai-row-band";
+        band.style.top = row.top / 10 + "%"; band.style.height = (row.bottom - row.top) / 10 + "%";
+        const label = document.createElement("span"); label.textContent = cap(name);
+        band.append(label); $("ai-row-overlay").append(band);
+      }
+      $("ai-row-feedback").textContent = "Check the labeled strips against the original before consenting.";
+      return true;
+    } catch (error) {
+      $("ai-row-feedback").textContent = error.message;
+      return false;
+    }
+  }
+  function rowSelectionChanged() {
+    $("ai-consent").checked = false;
+    resetAI();
+  }
+  $("ai-isolate-voices").addEventListener("change", rowSelectionChanged);
+  function sameRows(expected, actual) {
+    return actual && typeof actual === "object" && !Array.isArray(actual) &&
+      Object.keys(actual).length === Object.keys(expected).length &&
+      Object.entries(expected).every(([name,row]) => actual[name] && Object.keys(actual[name]).length === 2 &&
+        actual[name].top === row.top && actual[name].bottom === row.bottom);
+  }
+
   function status(id, message, error = false) {
     $(id).textContent = message;
     $(id).dataset.error = String(error);
   }
   function updateVoices() {
+    syncVoiceRows();
     const traditional = $("rhythm-format").value === "traditional";
     $("source-conventions").hidden = !traditional;
     for (const name of voices) {
@@ -126,7 +213,10 @@
     $("editor-fields").disabled = b;
     for (const id of ["render-score", "normalize-score", "load-example",
                       "ai-file", "ai-measures", "ai-confirm", "ai-pdf-page", "ai-recovery", "ai-blank-rests", "ai-region-enabled", "ai-suggested-region", ...regionEdges.map(edge => "ai-region-" + edge), ...digits.map((_,i) => "ai-digit-offset-" + i), ...voices.map(name => "ai-source-octave-" + name)]) $(id).disabled = b;
-    $("ai-consent").disabled = b || !state.imageFile;
+    $("ai-isolate-voices").disabled = b;
+    for (const row of rowEditors.values()) row.top.disabled = row.bottom.disabled = b;
+    const rowsValid = updateRowGuide();
+    $("ai-consent").disabled = b || !state.imageFile || !rowsValid;
     $("prepare-pdf-page").disabled = b || !state.pdfFile;
     $("apply-normalized").disabled = b || !state.normalized;
     $("import-file").disabled = b;
@@ -136,7 +226,7 @@
     $("apply-import").disabled = b || !state.importCandidate;
     $("download-staff-pdf").disabled = b || !state.scoreRequest;
     $("download-musicxml").disabled = b || !state.result;
-    $("recognize-image").disabled = b || hasPartialMeasures() || !state.imageFile || !$("ai-consent").checked;
+    $("recognize-image").disabled = b || hasPartialMeasures() || !state.imageFile || !rowsValid || !$("ai-consent").checked;
     $("apply-ai").disabled = b || !state.candidate || !$("ai-confirm").checked;
     $("append-ai").disabled = b || !state.candidate || !$("ai-confirm").checked || $("rhythm-format").value !== "explicit" || hasPartialMeasures();
     $("prev-page").disabled = b || state.page <= 0;
@@ -453,10 +543,11 @@
     updateVoices(); resetPreview("Input changed. Engrave again to update the preview.");
     status("editor-status", "");
   });
-  for (const id of ["key-signature", "time-signature", "rhythm-format", "blank-rests", ...voices.map(name => "source-octave-" + name)]) $(id).addEventListener("change", resetAI);
-  for (const id of ["pickup-duration", "closing-duration"]) $(id).addEventListener("input", resetAI);
+  for (const id of ["key-signature", "time-signature", "rhythm-format", "blank-rests", ...voices.map(name => "source-octave-" + name)]) $(id).addEventListener("change", rowSelectionChanged);
+  for (const id of ["pickup-duration", "closing-duration"]) $(id).addEventListener("input", rowSelectionChanged);
   for (const check of checks) check.addEventListener("change", resetAI);
   function clearSourceImage() {
+    state.preparedRegion = false; clearVoiceRows();
     if (state.imageUrl) URL.revokeObjectURL(state.imageUrl);
     state.imageUrl = null; state.imageFile = null;
     $("ai-image").hidden = true; $("ai-image").removeAttribute("src");
@@ -595,7 +686,7 @@
   }
   $("ai-region-guide").addEventListener("pointerup", finishDrag);
   $("ai-region-guide").addEventListener("pointercancel", () => dragStart = null);
-  for (const id of ["ai-blank-rests", ...digits.map((_,i) => "ai-digit-offset-" + i), ...voices.map(name => "ai-source-octave-" + name)]) $(id).addEventListener("change", resetAI);
+  for (const id of ["ai-blank-rests", ...digits.map((_,i) => "ai-digit-offset-" + i), ...voices.map(name => "ai-source-octave-" + name)]) $(id).addEventListener("change", rowSelectionChanged);
   $("prepare-pdf-page").addEventListener("click", async () => {
     if (state.busy || !state.pdfFile) return;
     clearSourceImage();
@@ -633,13 +724,14 @@
       if (!valid) throw new Error("Prepared image dimensions do not match.");
       state.pdfCount = result.page_count; $("ai-pdf-page").max = String(result.page_count);
       if (!region) showGuide(file, suggestions);
+      state.preparedRegion = Boolean(region);
       showSourceImage(file);
       $("ai-pdf-meta").textContent = "Page " + page + " of " + result.page_count + (region ? " · selected region" : " · full page") + (result.repaired_document ? " — Recovery preview: verify the original page count and content carefully; export a clean PDF if incomplete." : "");
       status("ai-status", !region && suggestions.list.length ? "Page prepared. Choose a suggested region, or inspect the full page before consenting to recognition." : "Page prepared. Inspect the image before consenting to recognition.");
     } catch (error) { status("ai-status", error.message, true); }
     finally { setBusy(false); }
   });
-  $("ai-measures").addEventListener("input", resetAI);
+  $("ai-measures").addEventListener("input", rowSelectionChanged);
   $("ai-consent").addEventListener("change", updateControls);
   $("ai-confirm").addEventListener("change", updateControls);
   $("recognize-image").addEventListener("click", async () => {
@@ -663,7 +755,10 @@
       data.append("source_digit_offsets", JSON.stringify(conventions.source_digit_offsets));
       data.append("blank_subdivisions_are_rests", String(conventions.blank_subdivisions_are_rests));
       setBusy(true); status("ai-status", "Recognizing uploaded notation. A billed request may be used…");
-      const result = await api("/recognize-image", data);
+      const rows = getVoiceRows();
+      if (rows) data.append("voice_rows", JSON.stringify(rows));
+      const result = await api(rows ? "/recognize-voice-rows" : "/recognize-image", data);
+      if (rows && !sameRows(rows, result.voice_rows)) throw new Error("Recognition returned a different voice-row mapping. Draft rejected.");
       $("ai-draft").textContent = result.draft.voices.map((v) => cap(v.name) + "\n" + v.measures.map((m,i) =>
         (i+1) + ". " + (m.notation || "[Unreadable]") + (m.issue ? " — " + m.issue : "")).join("\n")).join("\n\n");
       if (result.candidate) {
