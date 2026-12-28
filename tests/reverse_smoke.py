@@ -296,6 +296,7 @@ def main():
         uploads = []
         wrong_mapping = False
         uncertain = False
+        bad_diagnostics = False
         def draft(route):
             calls.append(route.request.url)
             uploads.append(route.request.post_data_buffer or b"")
@@ -303,6 +304,11 @@ def main():
                 "draft": {"voices": [{"name": "soprano", "measures": [
                     {"notation": "d : r | m : f", "issue": "uncertain" if uncertain else ""}]}], "issues": []},
                 "review_required": True, "issues": [],
+                "diagnostics": {"version":1,"basis":"deterministic_syntax_only",
+                    "overall":"local_review_required" if uncertain else "candidate_available",
+                    "measures":[{"voice":"alto" if bad_diagnostics else "soprano","measure":1,
+                        "status":"reported_uncertain" if uncertain else "checked_in_context",
+                        "reason":"model_issue" if uncertain else "none"}]},
                 "voice_rows": ({"soprano": {"top": 200 if wrong_mapping else 100, "bottom": 900}}
                                if route.request.url.endswith("/recognize-voice-rows") else None),
                 "candidate": None if uncertain else {"key_signature": "C major", "time_signature": "4/4",
@@ -480,6 +486,7 @@ def main():
         page.locator("#recognize-image").click()
         expect(page.locator("#ai-review")).to_be_visible()
         expect(page.locator("#apply-ai")).to_be_hidden()
+        expect(page.locator("#ai-diagnostic-rows")).to_contain_text("Soprano · Measure 1 — Source reading uncertain")
         page.locator("#ai-correction > summary").click()
         expect(page.locator("#ai-correction-soprano")).to_have_value("")
         page.locator("#ai-correction-soprano").fill("d:1 r:1 m:1 f:1")
@@ -490,6 +497,13 @@ def main():
         expect(page.locator("#voice-soprano")).to_have_value("d:1 r:1 m:1 f:1")
         expect(page.locator("#score-placeholder")).to_be_visible()
         uncertain = False
+        bad_diagnostics = True
+        page.locator("#ai-consent").check()
+        page.locator("#recognize-image").click()
+        expect(page.locator("#ai-status")).to_contain_text("Invalid measure diagnostic response")
+        expect(page.locator("#ai-review")).to_be_hidden()
+        expect(page.locator("#apply-ai")).to_be_hidden()
+        bad_diagnostics = False
         # A second source contains interior horizontal rules; the picker
         # must expose whole connected systems, not individual voice rows.
         with fitz.open() as doc:
