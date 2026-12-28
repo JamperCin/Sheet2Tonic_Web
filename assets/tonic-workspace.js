@@ -7,7 +7,7 @@
   const editors = new Map();
   const activeVoices = () => voices.filter((name) => checks.find((c) => c.dataset.voice === name).checked);
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-  const state = {busy: false, result: null, scoreRequest: null, normalized: null, candidate: null,
+  const state = {busy: false, result: null, scoreRequest: null, normalized: null, candidate: null, reviewContext: null, correction: null,
     page: 0, pageUrl: null, imageUrl: null, imageFile: null, preparedRegion: false, rowCandidates: [], preparedHeight: 0, pdfFile: null, pdfCount: 0, guideUrl: null, suggestions: [], importText: null, importParts: [], importCandidate: null};
   const major = ["C","G","D","A","E","B","F#","C#","F","Bb","Eb","Ab","Db","Gb","Cb"];
   const minor = ["A","E","B","F#","C#","G#","D#","A#","D","G","C","F","Bb","Eb","Ab"];
@@ -246,7 +246,10 @@
     updateControls();
   }
   function resetAI() {
-    state.candidate = null;
+    state.candidate = null; state.reviewContext = null;
+    $("ai-correction").hidden = true; $("ai-correction").open = false;
+    $("ai-correction-editors").replaceChildren();
+    clearCorrection();
     $("ai-review").hidden = true;
     $("ai-confirm").checked = false;
     $("ai-confirm-label").hidden = true;
@@ -254,6 +257,126 @@
     status("ai-status", "");
     updateControls();
   }
+  function clearCorrection() {
+    state.correction = null;
+    $("ai-correction-confirm").checked = false;
+    $("ai-correction-result").hidden = true;
+    $("ai-correction-measures").replaceChildren();
+    $("ai-correction-summary").textContent = "";
+    status("ai-correction-status", "");
+  }
+  function correctionChanged() {
+    clearCorrection();
+    $("ai-confirm").checked = false;
+    updateControls();
+  }
+  function openCorrection(context, candidate) {
+    state.reviewContext = context;
+    clearCorrection();
+    const container = $("ai-correction-editors");
+    container.replaceChildren();
+    for (const name of context.voice_names) {
+      const label = document.createElement("label");
+      label.className = "reverse-field";
+      label.textContent = cap(name) + " · " + context.expected_measures + " complete measure(s)";
+      const input = document.createElement("textarea");
+      input.className = "text-input"; input.id = "ai-correction-" + name;
+      input.rows = Math.min(5, Math.max(2, context.expected_measures));
+      input.spellcheck = false; input.placeholder = "Enter explicit syllable:duration events";
+      input.value = candidate?.voices.find(v => v.name === name)?.measures.join("\n") || "";
+      input.addEventListener("input", correctionChanged);
+      label.append(input); container.append(label);
+    }
+    $("ai-correction").hidden = false;
+  }
+  const reviewMetricNames = ["segments","pitch_at_onset","duration_at_onset","ties_at_onset"];
+  function validReviewCount(n) { return Number.isInteger(n) && n >= 0 && n <= 4096; }
+  function validateReviewSummary(summary, target) {
+    const required = ["version","basis","original_status","target_voice_measures","comparable_voice_measures",
+      "unchanged_voice_measures","changed_voice_measures","unscorable_voice_measures","original_issue_count","metrics"];
+    if (!summary || Object.keys(summary).length !== required.length || !required.every(k => Object.hasOwn(summary,k)) ||
+        summary.version !== 1 || summary.basis !== "user_reviewed_correction" ||
+        summary.target_voice_measures !== target ||
+        ![summary.comparable_voice_measures,summary.unchanged_voice_measures,summary.changed_voice_measures,
+          summary.unscorable_voice_measures,summary.original_issue_count].every(validReviewCount)) throw new Error("Invalid correction summary.");
+    if (summary.original_status === "comparable") {
+      if (summary.comparable_voice_measures !== target || summary.unchanged_voice_measures + summary.changed_voice_measures !== target ||
+          summary.unscorable_voice_measures !== 0 || summary.original_issue_count !== 0 || !summary.metrics ||
+          Object.keys(summary.metrics).length !== reviewMetricNames.length) throw new Error("Invalid comparable summary.");
+      for (const key of reviewMetricNames) {
+        const m = summary.metrics[key];
+        if (!m || Object.keys(m).length !== 3 || ![m.matched,m.original,m.reviewed].every(validReviewCount) ||
+            m.matched > Math.min(m.original,m.reviewed)) throw new Error("Invalid comparison counts.");
+      }
+    } else if (summary.original_status !== "unscorable" || summary.comparable_voice_measures !== 0 ||
+        summary.unchanged_voice_measures !== 0 || summary.changed_voice_measures !== 0 || summary.unscorable_voice_measures !== target ||
+        summary.metrics !== null || summary.original_issue_count === 0) throw new Error("Invalid unscorable summary.");
+    return Object.fromEntries(required.map(key => [key,summary[key]]));
+  }
+  $("ai-correction-confirm").addEventListener("change", () => {
+    if (!$("ai-correction-confirm").checked) clearCorrection();
+    updateControls();
+  });
+  $("ai-validate-correction").addEventListener("click", async () => {
+    if (state.busy || !state.reviewContext || !$("ai-correction-confirm").checked) return;
+    const context = state.reviewContext;
+    try {
+      const corrected_voices = context.voice_names.map(name => ({
+        name, measures: $("ai-correction-" + name).value.trim().split(/\r?\n/).map(m => m.trim())
+      }));
+      if (corrected_voices.some(v => v.measures.length !== context.expected_measures ||
+          v.measures.some(m => !m || m.length > 2048))) throw new Error("Enter every complete measure for every selected voice.");
+      state.correction = null; $("ai-correction-result").hidden = true;
+      setBusy(true); status("ai-correction-status", "Validating your correction without AI…");
+      const result = await api("/validate-correction", {...context, corrected_voices, reviewed:true});
+      const corrected = result.corrected;
+      validateImported(corrected, Object.fromEntries(context.voice_names.map(name => [name,name])));
+      if (corrected.key_signature !== context.key_signature || corrected.time_signature !== context.time_signature ||
+          corrected.pickup_duration || corrected.closing_duration ||
+          corrected_voices.some(v => JSON.stringify(v.measures) !== JSON.stringify(corrected.voices.find(p=>p.name===v.name)?.measures)))
+        throw new Error("Validated correction does not match your submitted events.");
+      const target = context.voice_names.length * context.expected_measures;
+      const summary = validateReviewSummary(result.summary,target);
+      const counts = {unchanged:0,changed:0,unscorable:0}, seen = new Set();
+      if (!Array.isArray(result.measures) || result.measures.length !== target) throw new Error("Invalid measure review.");
+      for (const row of result.measures) {
+        const id = row?.voice + ":" + row?.measure;
+        if (!row || Object.keys(row).length !== 3 || !context.voice_names.includes(row.voice) ||
+            !Number.isInteger(row.measure) || row.measure < 1 || row.measure > context.expected_measures ||
+            !Object.hasOwn(counts,row.status) || seen.has(id)) throw new Error("Invalid measure review.");
+        seen.add(id); counts[row.status]++;
+      }
+      if (counts.unchanged !== summary.unchanged_voice_measures || counts.changed !== summary.changed_voice_measures ||
+          counts.unscorable !== summary.unscorable_voice_measures) throw new Error("Invalid measure review counts.");
+      $("ai-correction-measures").replaceChildren();
+      for (const row of result.measures) {
+        const item = document.createElement("li");
+        item.textContent = cap(row.voice) + " · Measure " + row.measure + " — " + row.status;
+        $("ai-correction-measures").append(item);
+      }
+      $("ai-correction-summary").textContent = summary.original_status === "comparable" ?
+        summary.changed_voice_measures + " of " + target + " voice-measures changed; " + summary.unchanged_voice_measures + " unchanged. This is agreement with your correction, not independently verified accuracy." :
+        "Original draft was unscorable. All " + target + " voice-measures were validated from your correction; no original accuracy score is available.";
+      state.correction = {corrected,summary};
+      $("ai-correction-result").hidden = false;
+      status("ai-correction-status", "Correction validated. Apply, append or export the summary explicitly.");
+    } catch(error) { state.correction = null; $("ai-correction-result").hidden = true; status("ai-correction-status",error.message,true); }
+    finally { setBusy(false); }
+  });
+  $("ai-use-correction").addEventListener("click", () => {
+    if (state.busy || !state.correction) return;
+    useRequest({...state.correction.corrected,title:$("score-title").value.trim()});
+    $("ai-consent").checked = false; resetAI();
+    status("editor-status","Validated correction copied to editor. Engrave explicitly.");
+  });
+  $("ai-export-review").addEventListener("click", () => {
+    if (state.busy || !state.correction) return;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(state.correction.summary,null,2)],{type:"application/json"}));
+    const link = document.createElement("a");
+    link.href = url; link.download = "sheet2tonic-review-summary.json";
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url),1000);
+  });
   function hasPartialMeasures() {
     return Boolean($("pickup-duration").value.trim() || $("closing-duration").value.trim());
   }
@@ -278,6 +401,12 @@
     $("recognize-image").disabled = b || hasPartialMeasures() || !state.imageFile || !rowsValid || !$("ai-consent").checked;
     $("apply-ai").disabled = b || !state.candidate || !$("ai-confirm").checked;
     $("append-ai").disabled = b || !state.candidate || !$("ai-confirm").checked || $("rhythm-format").value !== "explicit" || hasPartialMeasures();
+    for (const field of $("ai-correction-editors").querySelectorAll("textarea")) field.disabled = b;
+    $("ai-correction-confirm").disabled = b || !state.reviewContext;
+    $("ai-validate-correction").disabled = b || !state.reviewContext || !$("ai-correction-confirm").checked;
+    $("ai-use-correction").disabled = b || !state.correction;
+    $("ai-append-correction").disabled = b || !state.correction || $("rhythm-format").value !== "explicit" || hasPartialMeasures();
+    $("ai-export-review").disabled = b || !state.correction;
     $("prev-page").disabled = b || state.page <= 0;
     $("next-page").disabled = b || !state.result || state.page >= state.result.page_count - 1;
     $("reverse-form").setAttribute("aria-busy", String(b));
@@ -810,6 +939,7 @@
       if (rows) data.append("voice_rows", JSON.stringify(rows));
       const result = await api(rows ? "/recognize-voice-rows" : "/recognize-image", data);
       if (rows && !sameRows(rows, result.voice_rows)) throw new Error("Recognition returned a different voice-row mapping. Draft rejected.");
+      if (result.review_required !== true || !Array.isArray(result.draft?.voices) || !Array.isArray(result.draft?.issues) || !Array.isArray(result.issues)) throw new Error("Invalid review-only recognition draft.");
       $("ai-draft").textContent = result.draft.voices.map((v) => cap(v.name) + "\n" + v.measures.map((m,i) =>
         (i+1) + ". " + (m.notation || "[Unreadable]") + (m.issue ? " — " + m.issue : "")).join("\n")).join("\n\n");
       if (result.candidate) {
@@ -829,6 +959,8 @@
         const li = document.createElement("li"); li.textContent = issue; $("ai-issues").append(li);
       }
       state.candidate = result.candidate || null;
+      openCorrection({key_signature:$("key-signature").value,time_signature:$("time-signature").value,
+        voice_names:selected,expected_measures:count, ...conventions,draft:result.draft},state.candidate);
       $("ai-review").hidden = false;
       $("ai-confirm-label").hidden = !state.candidate; $("apply-ai").hidden = !state.candidate; $("append-ai").hidden = !state.candidate;
       status("ai-status", state.candidate ? "Review the draft before copying it into the editor." :
@@ -843,10 +975,10 @@
     resetAI(); status("editor-status", "Reviewed AI events copied to the editor. Edit if needed and engrave explicitly.");
   });
 
-  $("append-ai").addEventListener("click", async () => {
-    if (state.busy || !state.candidate || !$("ai-confirm").checked) return;
+  async function appendReviewed(candidate, statusId) {
+    if (state.busy || !candidate) return;
     try {
-      const request = buildRequest(), candidate = state.candidate;
+      const request = buildRequest();
       if (request.rhythm_format !== "explicit" || request.pickup_duration || request.closing_duration ||
           request.key_signature !== candidate.key_signature || request.time_signature !== candidate.time_signature ||
           request.voices.length !== candidate.voices.length ||
@@ -866,8 +998,14 @@
       useRequest(result);
       $("ai-consent").checked = false; resetAI();
       status("editor-status", "Reviewed page appended. Check page order and engrave explicitly.");
-    } catch (error) { status("ai-status", error.message, true); }
+    } catch (error) { status(statusId, error.message, true); }
     finally { setBusy(false); }
+  }
+  $("append-ai").addEventListener("click", () => {
+    if ($("ai-confirm").checked) appendReviewed(state.candidate,"ai-status");
+  });
+  $("ai-append-correction").addEventListener("click", () => {
+    if (state.correction) appendReviewed(state.correction.corrected,"ai-correction-status");
   });
 
   updateVoices(); updateControls();
