@@ -295,16 +295,17 @@ def main():
         calls = []
         uploads = []
         wrong_mapping = False
+        uncertain = False
         def draft(route):
             calls.append(route.request.url)
             uploads.append(route.request.post_data_buffer or b"")
             route.fulfill(status=200, content_type="application/json", body=json.dumps({
                 "draft": {"voices": [{"name": "soprano", "measures": [
-                    {"notation": "d : r | m : f", "issue": ""}]}], "issues": []},
+                    {"notation": "d : r | m : f", "issue": "uncertain" if uncertain else ""}]}], "issues": []},
                 "review_required": True, "issues": [],
                 "voice_rows": ({"soprano": {"top": 200 if wrong_mapping else 100, "bottom": 900}}
                                if route.request.url.endswith("/recognize-voice-rows") else None),
-                "candidate": {"key_signature": "C major", "time_signature": "4/4",
+                "candidate": None if uncertain else {"key_signature": "C major", "time_signature": "4/4",
                     "rhythm_format": "explicit", "title": "",
                     "voices": [{"name": "soprano", "measures": ["d:1 r:1 m:1 f:1"]}]}
             }))
@@ -325,6 +326,22 @@ def main():
         expect(page.locator("#ai-review")).to_be_visible()
         expect(page.locator("#apply-ai")).to_be_disabled()
         expect(page.locator("#score-placeholder")).to_be_visible()
+        page.locator("#ai-correction > summary").click()
+        expect(page.locator("#ai-correction-soprano")).to_have_value("d:1 r:1 m:1 f:1")
+        expect(page.locator("#ai-validate-correction")).to_be_disabled()
+        page.locator("#ai-correction-soprano").fill("d:1 r:1 s:1 f:1")
+        page.locator("#ai-correction-confirm").check()
+        page.locator("#ai-validate-correction").click()
+        expect(page.locator("#ai-correction-summary")).to_contain_text("1 of 1 voice-measures changed")
+        with page.expect_download() as exported:
+            page.locator("#ai-export-review").click()
+        assert exported.value.suggested_filename == "sheet2tonic-review-summary.json"
+        review = json.loads(Path(exported.value.path()).read_text())
+        assert review["metrics"]["pitch_at_onset"]["matched"] == 3
+        assert "corrected" not in review and "draft" not in review and "s:1" not in str(review)
+        page.locator("#ai-correction-soprano").fill("d:1 r:1 m:1 f:1")
+        expect(page.locator("#ai-correction-confirm")).not_to_be_checked()
+        expect(page.locator("#ai-correction-result")).to_be_hidden()
         page.locator("#ai-confirm").check()
         page.locator("#apply-ai").click()
         assert len(calls) == 1
@@ -456,6 +473,23 @@ def main():
         page.locator("#prepare-pdf-page").click()
         expect(page.locator("#ai-status")).to_contain_text("Choose a valid PDF page.")
         expect(page.locator("#recognize-image")).to_be_disabled()
+        uncertain = True
+        page.locator("#ai-file").set_input_files({"name":"exercise.png","mimeType":"image/png",
+            "buffer":base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j9xkAAAAASUVORK5CYII=")})
+        page.locator("#ai-consent").check()
+        page.locator("#recognize-image").click()
+        expect(page.locator("#ai-review")).to_be_visible()
+        expect(page.locator("#apply-ai")).to_be_hidden()
+        page.locator("#ai-correction > summary").click()
+        expect(page.locator("#ai-correction-soprano")).to_have_value("")
+        page.locator("#ai-correction-soprano").fill("d:1 r:1 m:1 f:1")
+        page.locator("#ai-correction-confirm").check()
+        page.locator("#ai-validate-correction").click()
+        expect(page.locator("#ai-correction-summary")).to_contain_text("Original draft was unscorable")
+        page.locator("#ai-use-correction").click()
+        expect(page.locator("#voice-soprano")).to_have_value("d:1 r:1 m:1 f:1")
+        expect(page.locator("#score-placeholder")).to_be_visible()
+        uncertain = False
         # A second source contains interior horizontal rules; the picker
         # must expose whole connected systems, not individual voice rows.
         with fitz.open() as doc:
