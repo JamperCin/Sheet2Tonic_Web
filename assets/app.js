@@ -599,7 +599,7 @@ async function renderTonicLayoutWorkspace() {
     try {
       if (cachedLayout?.body === body) plan = cachedLayout.plan;
       else {
-        const res = await fetch(API_BASE+"/choir-layout", {
+        const res = await Sheet2TonicAccess.request(API_BASE+"/choir-layout", {
           method:"POST", headers:{"Content-Type":"application/json"}, body,
           signal:AbortSignal.timeout(10000)
         });
@@ -1156,7 +1156,7 @@ form.addEventListener("submit", async (event) => {
   setStatus("Uploading file and preparing conversion...");
 
   try {
-    const createResponse = await fetch(`${API_BASE}/jobs/convert`, {
+    const createResponse = await Sheet2TonicAccess.request(`${API_BASE}/jobs/convert`, {
       method: "POST",
       body: data,
     });
@@ -1397,7 +1397,7 @@ async function processMusicXml(analysisRoute) {
     data.append("relative_lower", String(relativeLower.checked));
     if (pickupAfter.value) data.append("pickup_after", pickupAfter.value);
 
-    const response = await fetch(`${API_BASE}/convert-xml`, {
+    const response = await Sheet2TonicAccess.request(`${API_BASE}/convert-xml`, {
       method: "POST",
       body: data,
     });
@@ -1464,7 +1464,7 @@ downloadBtn.addEventListener("click", async () => {
   setStatus("Building PDF report ...");
 
   try {
-    const response = await fetch(`${API_BASE}/export-pdf`, {
+    const response = await Sheet2TonicAccess.request(`${API_BASE}/export-pdf`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -1510,7 +1510,7 @@ downloadDocxBtn.addEventListener("click", async () => {
   downloadDocxBtn.disabled = true;
   setStatus("Building editable Word document ...");
   try {
-    const response = await fetch(`${API_BASE}/export-docx`, {
+    const response = await Sheet2TonicAccess.request(`${API_BASE}/export-docx`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1563,7 +1563,7 @@ downloadOverlayBtn.addEventListener("click", async () => {
     data.append("musicxml_text", musicxmlEditor.value.trim());
     data.append("key_signature", latestResult.key_signature);
 
-    const response = await fetch(`${API_BASE}/export-overlay-pdf`, {
+    const response = await Sheet2TonicAccess.request(`${API_BASE}/export-overlay-pdf`, {
       method: "POST",
       body: data,
     });

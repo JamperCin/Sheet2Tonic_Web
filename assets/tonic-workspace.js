@@ -518,7 +518,7 @@
   async function recognitionAvailability() {
     $("ai-availability").textContent = "Checking recognition configuration…";
     try {
-      const response = await fetch(apiURL("/recognition-status"), {cache:"no-store",signal:AbortSignal.timeout(8000)});
+      const response = await Sheet2TonicAccess.request(apiURL("/recognition-status"), {cache:"no-store",signal:AbortSignal.timeout(8000)});
       if (!response.ok) throw Error();
       const value = await response.json();
       if (!value || !["configured","disabled","not_configured"].includes(value.state) ||
@@ -552,7 +552,7 @@
     const timer = setTimeout(() => controller.abort(), 45000);
     try {
       const multipart = request instanceof FormData;
-      const response = await fetch(apiURL(path), {method: "POST", signal: controller.signal,
+      const response = await Sheet2TonicAccess.request(apiURL(path), {method: "POST", signal: controller.signal,
         headers: multipart ? {} : {"Content-Type": "application/json"},
         body: multipart ? request : JSON.stringify(request)});
       if (!response.ok) {

@@ -29,12 +29,12 @@ async function automaticReview(file, local, consent, signal, progress) {
   data.append("xml",local.musicxml_text);
   data.append("index",String(first.bar));
   progress("Locating the lyric band in bar "+bar+" locally…");
-  const preview = await fetch(API_BASE+"/lyrics/preview",{method:"POST",body:data,signal});
+  const preview = await Sheet2TonicAccess.request(API_BASE+"/lyrics/preview",{method:"POST",body:data,signal});
   if (!preview.ok) return finish(recommendation+" Crop unavailable. No OpenAI request sent.");
   const {image,slots} = await preview.json();
   if (!slots.some(s=>s.note===first.note&&!s.text)) return finish(recommendation+" Ambiguous note position. No OpenAI request sent.");
   progress("Checking bar "+bar+" with OpenAI. One lyric crop, no retries…");
-  const response = await fetch(API_BASE+"/lyrics/suggest",{
+  const response = await Sheet2TonicAccess.request(API_BASE+"/lyrics/suggest",{
     method:"POST",signal,headers:{"Content-Type":"application/json"},
     body:JSON.stringify({consent:true,image,positions:slots.map(s=>s.x)})
   });
@@ -68,7 +68,7 @@ async function automaticReview(file, local, consent, signal, progress) {
   form.append("file",new Blob([source],{type:"application/xml"}),"review.musicxml");
   form.append("target_key",local.key_signature);
   progress("Rechecking the tonic layout…");
-  const regenerated = await fetch(API_BASE+"/convert-xml",{method:"POST",body:form,signal});
+  const regenerated = await Sheet2TonicAccess.request(API_BASE+"/convert-xml",{method:"POST",body:form,signal});
   if (!regenerated.ok) return finish(recommendation+" Recheck failed. Local draft retained.");
   const next = await regenerated.json();
   const same = next.key_signature===local.key_signature && next.measure_layout.length===local.measure_layout.length &&

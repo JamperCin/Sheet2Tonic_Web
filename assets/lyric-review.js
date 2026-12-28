@@ -30,7 +30,7 @@
     data.append("xml", source);
     data.append("index", bar.value);
     try {
-      const res = await fetch(API_BASE + "/lyrics/preview", {method:"POST", body:data, signal:task.signal});
+      const res = await Sheet2TonicAccess.request(API_BASE + "/lyrics/preview", {method:"POST", body:data, signal:task.signal});
       const result = await res.json();
       if (!res.ok) throw new Error(result.detail);
       if (task !== request) return;
@@ -83,7 +83,7 @@
     el("suggest").disabled = true;
     message("Checking this crop. Closing stops waiting but may not prevent billing.");
     try {
-      const res = await fetch(API_BASE + "/lyrics/suggest", {
+      const res = await Sheet2TonicAccess.request(API_BASE + "/lyrics/suggest", {
         method:"POST", signal:task.signal, headers:{"Content-Type":"application/json"},
         body:JSON.stringify({consent:true, image:preview.image, positions:preview.slots.map(s => s.x)})
       });

@@ -10,7 +10,7 @@ async function readJobStatus(url, jobToken, deadline, onRetry) {
     let response;
     let payload;
     try {
-      response = await fetch(url, { headers: {"X-Job-Token":jobToken}, cache:"no-store", redirect:"error", signal: AbortSignal.timeout(Math.min(20000, remaining)) });
+      response = await Sheet2TonicAccess.request(url, { headers: {"X-Job-Token":jobToken}, cache:"no-store", redirect:"error", signal: AbortSignal.timeout(Math.min(20000, remaining)) });
       if (!transient.includes(response.status)) {
         payload = await response.json();
       }
@@ -46,7 +46,7 @@ async function readJobStatus(url, jobToken, deadline, onRetry) {
 // the server copy; fixed server expiry covers loss of connection.
 async function releaseJobResult(url, jobToken) {
   try {
-    await fetch(url, {method:"DELETE", headers:{"X-Job-Token":jobToken},
+    await Sheet2TonicAccess.request(url, {method:"DELETE", headers:{"X-Job-Token":jobToken},
                       cache:"no-store", redirect:"error", signal:AbortSignal.timeout(4000)});
   } catch { /* Retention expiry remains in effect. */ }
 }

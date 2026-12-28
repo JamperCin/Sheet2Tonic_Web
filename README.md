@@ -122,3 +122,42 @@ the deployment with the matching API and worker.
 Local integrated check (with the sibling backend on port 8001 and web
 preview running): `PYTHONPATH=/path/to/backend python tests/job_access_smoke.py`.
 This uses an original synthetic exercise and no provider calls.
+
+### Account access transport (Phase 27)
+
+All staff, reverse, review, status polling and export network requests now
+share the version-1 access-policy gate. Public configuration reads stay
+uncredentialed. Before protected content requests, the client reads
+`GET /api/v1/access-policy`, validates its version and shape, and requires
+either a trusted loopback development build or a secure release build with
+a current API access token. An unavailable policy, missing session,
+unauthorized account, or unapproved destination never silently falls back
+to guest uploads. The client attaches both the account and original
+job capability on protected job reads/deletes, rejects redirects and
+foreign API origins, omits cookies and does not automatically replay POSTs.
+
+The same-origin future identity adapter registers a single callback with
+`Sheet2TonicAccess.installTokenProvider`. It must return the approved
+identity SDK's current API access token (the backend uses an explicit
+signed access-token profile), not an ID token or an OpenAI key. No provider
+or login UI is configured yet; the adapter does not store access tokens in
+browser storage. Live identity, renewal, logout and clearing local user
+drafts on account changes remain release gates.
+
+The public build now requires a separately reviewed OSMD renderer bundle
+and its matching license, passed as local build inputs:
+`OSMD_BUNDLE_PATH`, `OSMD_BUNDLE_SHA256` (lowercase hex), and
+`OSMD_LICENSE_PATH`. The build verifies the supplied bundle digest, copies
+it and the license under `/assets/vendor/` and uses only a same-origin
+renderer script. Verify the vendor source/version and recorded digest
+independently before setting these inputs; a matching hash alone is not a
+security audit. No audited bundle is included in this research checkpoint.
+A non-local build intentionally fails without these inputs. The existing
+`--local` development build still uses the CDN renderer and refuses all
+account bearer credentials. Do not publish a local build.
+
+Run `node --test tests/api-access.test.cjs` and, with the matching local
+backend and build running, `python tests/auth_access_smoke.py`. These check
+pre-upload failure, token placement, destination/redirect protection and
+both browser workspaces. The existing actual staff and reverse smoke
+tests remain required. No live identity or AI request is generated.
