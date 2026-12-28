@@ -274,7 +274,6 @@
     ["notation_invalid","Check unsupported or invalid notation"]
   ]);
   function showDraftDiagnostics(value, selected, count, hasCandidate) {
-    if (value == null) return; // Matching older backend.
     const exact = (obj, keys) => obj && typeof obj === "object" && !Array.isArray(obj) &&
       Object.keys(obj).length === keys.length && keys.every(k => Object.hasOwn(obj,k));
     const allStatus = {candidate_available:"checked_in_context",layout_blocked:"blocked_layout",global_blocked:"blocked_global"};
@@ -433,6 +432,7 @@
     for (const id of ["render-score", "normalize-score", "load-example",
                       "ai-file", "ai-measures", "ai-confirm", "ai-pdf-page", "ai-recovery", "ai-blank-rests", "ai-region-enabled", "ai-suggested-region", ...regionEdges.map(edge => "ai-region-" + edge), ...digits.map((_,i) => "ai-digit-offset-" + i), ...voices.map(name => "ai-source-octave-" + name)]) $(id).disabled = b;
     $("ai-isolate-voices").disabled = b;
+    $("check-ai-availability").disabled = b;
     for (const row of rowEditors.values()) { row.top.disabled = row.bottom.disabled = b; row.picker.disabled = b; }
     const rowsValid = updateRowGuide();
     $("ai-consent").disabled = b || !state.imageFile || !rowsValid;
@@ -515,6 +515,38 @@
     if (!origin) throw new Error("Backend URL is not configured. Build the web app with API_ORIGIN.");
     return new URL(path.startsWith("/sheet-to-tonic/") ? "/api/v1" + path : "/api/v1/tonic-to-sheet" + path, origin).href;
   }
+  async function recognitionAvailability() {
+    $("ai-availability").textContent = "Checking recognition configuration…";
+    try {
+      const response = await fetch(apiURL("/recognition-status"), {cache:"no-store",signal:AbortSignal.timeout(8000)});
+      if (!response.ok) throw Error();
+      const value = await response.json();
+      if (!value || !["configured","disabled","not_configured"].includes(value.state) ||
+          value.review_required !== true || value.voice_row_isolation !== true ||
+          value.row_candidate_method !== "ink_bands" || value.correction_review_version !== 1 ||
+          value.draft_diagnostics_version !== 1 ||
+          !Number.isInteger(value.max_row_candidates) || value.max_row_candidates < 1 || value.max_row_candidates > 10 ||
+          !Number.isInteger(value.max_image_bytes) || value.max_image_bytes < 1 || value.max_image_bytes > 4*1024*1024 ||
+          !Number.isInteger(value.max_measures) || value.max_measures < 1 || value.max_measures > 16) throw Error();
+      $("ai-availability").textContent = value.state === "configured" ?
+        "AI recognition configured. Live provider availability and accuracy are not verified." :
+        value.state === "disabled" ? "AI recognition is disabled by the backend." :
+          "AI recognition is not configured on the backend.";
+      if(value.state !== "configured") $("ai-consent").checked = false;
+      return value;
+    } catch (_) {
+      $("ai-availability").textContent = "Recognition status unavailable or incompatible.";
+      $("ai-consent").checked = false;
+      throw Error("Recognition status is unavailable or incompatible. No image uploaded.");
+    }
+  }
+  $("check-ai-availability").addEventListener("click", async () => {
+    if(state.busy)return;
+    setBusy(true);
+    try { await recognitionAvailability(); }
+    catch(error) { status("ai-status",error.message,true); }
+    finally { setBusy(false); }
+  });
   async function api(path, request, format = "json") {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 45000);
@@ -973,6 +1005,14 @@
       if (!selected.length || !Number.isInteger(count) || count < 1 || count > 16) {
         throw new Error("Choose voices and enter a measure count between 1 and 16.");
       }
+      setBusy(true); status("ai-status","Checking recognition configuration before upload…");
+      const availability = await recognitionAvailability();
+      if(availability.state !== "configured")
+        throw Error($("ai-availability").textContent+" No image uploaded.");
+      if(file.size < 1 || file.size > availability.max_image_bytes || count > availability.max_measures) {
+        $("ai-consent").checked = false;
+        throw Error("The selection exceeds the backend recognition limits. No image uploaded.");
+      }
       const data = new FormData();
       data.append("file", file); data.append("key_signature", $("key-signature").value);
       data.append("time_signature", $("time-signature").value); data.append("voice_names", selected.join(","));
@@ -985,7 +1025,7 @@
       const rows = getVoiceRows();
       if (rows) data.append("voice_rows", JSON.stringify(rows));
       const result = await api(rows ? "/recognize-voice-rows" : "/recognize-image", data);
-      if (rows && !sameRows(rows, result.voice_rows)) throw new Error("Recognition returned a different voice-row mapping. Draft rejected.");
+      if (rows ? !sameRows(rows, result.voice_rows) : result.voice_rows != null) throw new Error("Recognition returned a different voice-row mapping. Draft rejected.");
       if (result.review_required !== true || !Array.isArray(result.draft?.voices) || !Array.isArray(result.draft?.issues) || !Array.isArray(result.issues)) throw new Error("Invalid review-only recognition draft.");
       $("ai-draft").textContent = result.draft.voices.map((v) => cap(v.name) + "\n" + v.measures.map((m,i) =>
         (i+1) + ". " + (m.notation || "[Unreadable]") + (m.issue ? " — " + m.issue : "")).join("\n")).join("\n\n");
