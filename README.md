@@ -161,3 +161,22 @@ backend and build running, `python tests/auth_access_smoke.py`. These check
 pre-upload failure, token placement, destination/redirect protection and
 both browser workspaces. The existing actual staff and reverse smoke
 tests remain required. No live identity or AI request is generated.
+
+### Offline recognition packet review (Phase 28J)
+
+The experimental reverse workspace can import private review packets built
+by backend tools.local_tonic_review_packet from explicitly supplied local
+measure crops. Enable ENABLE_LOCAL_TONIC_REVIEW=1 only on the matching
+research backend to validate reviewed notation (default disabled).
+The local browser verifies source pixel digests and shows crops with
+separate advisory region evidence. It never derives notation from
+suggested glyphs or submits pixel bytes; reviewers type complete traditional
+notation and confirm the source, omissions, layout and conventions.
+Validation yields an explicit request, not a rendered score. Applying it
+to the editor is separate. Changing a reviewed field or file invalidates
+the previous candidate. See backend docs/LOCAL_TONIC_REVIEW_WORKSPACE.md.
+
+Run tests/local_review_smoke.py with LOCAL_REVIEW_FIXTURE set to a generated
+private diagnostic review packet containing a single isolated R character,
+one soprano measure in C major 1/4, using the matching local research backend
+started with ENABLE_LOCAL_TONIC_REVIEW=1. No provider is called.

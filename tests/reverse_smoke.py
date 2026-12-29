@@ -301,7 +301,7 @@ def main():
         page.locator("#render-score").click()
         expect(page.locator("#editor-status")).to_contain_text("same number")
         # The image workflow cannot start without explicit consent.
-        page.locator(".reverse-ai:not(.reverse-import) > summary").click()
+        page.locator("#tonic-ai-workspace > summary").click()
         expect(page.locator("#recognize-image")).to_be_disabled()
         # Simulate a recognition draft without contacting OpenAI.
         calls = []

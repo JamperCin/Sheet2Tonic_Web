@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Tonic to Staff · Sheet2Tonic</title>
   <link rel="stylesheet" href="/assets/styles.css?v=3">
-  <link rel="stylesheet" href="/assets/tonic-workspace.css?v=2">
+  <link rel="stylesheet" href="/assets/tonic-workspace.css?v=3">
 </head>
 <body>
   <header class="mast shell reverse-mast">
@@ -111,7 +111,28 @@
           <button id="apply-normalized" class="btn btn-secondary" type="button">Use explicit events in editor</button>
         </div>
         <p id="editor-status" class="reverse-status" role="status" aria-live="polite"></p>
-        <details class="reverse-ai">
+        <details class="reverse-ai" id="local-review-workspace">
+          <summary>Review offline recognition packet (experimental)</summary>
+          <p class="reverse-hint">Import a packet produced locally from complete, manually selected measure crops. Source pixels remain in this browser. The synthetic model suggestions are not notation; type the exact reviewed measure, including punctuation, and check all omissions. No recognition or score export occurs automatically.</p>
+          <label class="reverse-field">Local review packet (JSON, up to 8 MiB)
+            <input id="local-review-file" class="text-input" type="file" accept=".json,application/json">
+          </label>
+          <p id="local-review-status" class="reverse-status" role="status" aria-live="polite"></p>
+          <div id="local-review-content" hidden>
+            <p id="local-review-layout" class="reverse-hint"></p>
+            <div id="local-review-rows"></div>
+            <label class="reverse-consent"><input id="local-review-confirm" type="checkbox">
+              <span>I verified the key, meter, voice and measure layout, source conventions and complete source crops.</span>
+            </label>
+            <button id="validate-local-review" type="button" class="btn btn-secondary" disabled>Validate reviewed notation</button>
+            <div id="local-review-result" hidden>
+              <h3>Validated explicit events</h3>
+              <pre id="local-review-events"></pre>
+              <button id="apply-local-review" type="button" class="btn btn-secondary" disabled>Replace editor with reviewed events</button>
+            </div>
+          </div>
+        </details>
+        <details class="reverse-ai" id="tonic-ai-workspace">
           <summary>Recognize tonic PDF or image with AI (experimental)</summary>
           <p class="reverse-hint">Choose a JPEG or PNG up to 4 MiB, or a PDF up to 12 MiB and 64 pages. Preview one PDF page at a time; preparation sends the PDF to the Sheet2Tonic backend, not OpenAI. Set the key, meter and voices above. AI image recognition currently requires full measures; use exact import or typed input for pickups. Review all notes, rhythms and octaves against the source; nothing is converted automatically.</p>
           <p id="ai-availability" class="reverse-status" role="status">Recognition configuration not checked.</p>
@@ -256,6 +277,6 @@
   </main>
   <script src="/config.js" defer></script>
   <script src="/assets/api-access.js?v=1" defer></script>
-  <script src="/assets/tonic-workspace.js?v=6" defer></script>
+  <script src="/assets/tonic-workspace.js?v=7" defer></script>
 </body>
 </html>

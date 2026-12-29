@@ -9,6 +9,7 @@
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
   const state = {busy: false, result: null, scoreRequest: null, normalized: null, candidate: null, reviewContext: null, correction: null,
     page: 0, pageUrl: null, imageUrl: null, imageFile: null, preparedRegion: false, rowCandidates: [], preparedHeight: 0, pdfFile: null, pdfCount: 0, guideUrl: null, suggestions: [], importText: null, importParts: [], importCandidate: null};
+  const localReview = {packet:null, rows:[], candidate:null};
   const major = ["C","G","D","A","E","B","F#","C#","F","Bb","Eb","Ab","Db","Gb","Cb"];
   const minor = ["A","E","B","F#","C#","G#","D#","A#","D","G","C","F","Bb","Eb","Ab"];
   for (const [names, mode] of [[major, "major"], [minor, "minor"]]) {
@@ -456,6 +457,7 @@
     $("ai-export-review").disabled = b || !state.correction;
     $("prev-page").disabled = b || state.page <= 0;
     $("next-page").disabled = b || !state.result || state.page >= state.result.page_count - 1;
+    updateLocalControls();
     $("reverse-form").setAttribute("aria-busy", String(b));
   }
   function setBusy(value) {
@@ -1094,6 +1096,182 @@
   });
   $("ai-append-correction").addEventListener("click", () => {
     if (state.correction) appendReviewed(state.correction.corrected,"ai-correction-status");
+  });
+
+  // Offline review packets are data only. Never concatenate glyph labels into notation.
+  const packetExact=(o,keys)=>o&&typeof o==="object"&&!Array.isArray(o)&&
+    Object.keys(o).length===keys.length&&keys.every(k=>Object.hasOwn(o,k));
+  const packetInt=(n,min,max)=>Number.isInteger(n)&&n>=min&&n<=max;
+  const packetInvalid=()=>{throw new Error("Invalid local review packet, layout or source integrity.");};
+  const glyphLabels=new Set(["d","r","m","f","s","l","t","e","a","R","-",":",".","|",",","'"]);
+  async function readLocalPacket(file) {
+    if(!file||!file.size||file.size>8*1024*1024||!crypto.subtle) packetInvalid();
+    const p=JSON.parse(await file.text());
+    if(!packetExact(p,["version","basis","training","production","layout","rows"])||
+       p.version!==1||p.basis!=="offline_local_tonic_review_packet"||p.training!=="synthetic_only"||
+       p.production!=="not_approved")packetInvalid();
+    const l=p.layout;
+    if(!packetExact(l,["key_signature","time_signature","voice_names","expected_measures","source_octaves","source_digit_offsets"])||
+       ![...$("key-signature").options].some(o=>o.value===l.key_signature)||
+       ![...$("time-signature").options].some(o=>o.value===l.time_signature)||
+       !Array.isArray(l.voice_names)||l.voice_names.length<1||l.voice_names.length>4||
+       l.voice_names.some(v=>!voices.includes(v))||new Set(l.voice_names).size!==l.voice_names.length||
+       !packetInt(l.expected_measures,1,16)||!Array.isArray(p.rows)||p.rows.length!==l.voice_names.length*l.expected_measures)packetInvalid();
+    for(const [obj,keys,min,max] of [[l.source_octaves,l.voice_names,1,7],[l.source_digit_offsets,digits,-3,3]]){
+      if(!obj||typeof obj!=="object"||Array.isArray(obj)||
+        Object.entries(obj).some(([k,v])=>!keys.includes(k)||!packetInt(v,min,max)))packetInvalid();
+    }
+    const seen=new Set(),rows=[];
+    let pixels=0;
+    for(const row of p.rows){
+      if(!packetExact(row,["draft","ink_base64"]))packetInvalid();
+      const d=row.draft;
+      if(!packetExact(d,["voice","measure","source_sha256","pixel_width","regions"])||
+        !l.voice_names.includes(d.voice)||!packetInt(d.measure,1,l.expected_measures)||
+        typeof d.source_sha256!=="string"||!/^[a-f0-9]{64}$/.test(d.source_sha256)||
+        !packetInt(d.pixel_width,1,4096)||!Array.isArray(d.regions)||d.regions.length>256)packetInvalid();
+      const id=d.voice+":"+d.measure;
+      if(seen.has(id))packetInvalid();
+      seen.add(id);
+      let end=0;
+      for(const r of d.regions){
+        if(!packetExact(r,["start","end","label","confidence_bp","shape_bp","segmentation","review_required"])||
+           !packetInt(r.start,end,d.pixel_width-1)||!packetInt(r.end,r.start+1,d.pixel_width)||
+           (r.label!==null&&!glyphLabels.has(r.label))||!packetInt(r.confidence_bp,0,10000)||
+           !packetInt(r.shape_bp,0,10000)||!["column_gap","weak_bridge"].includes(r.segmentation)||
+           (r.segmentation==="weak_bridge"&&r.label!==null)||r.review_required!==true)packetInvalid();
+        end=r.end;
+      }
+      const n=d.pixel_width*64;
+      pixels+=n;
+      if(pixels>4*1024*1024||typeof row.ink_base64!=="string"||
+         row.ink_base64.length!==4*Math.ceil(n/3)||!/^[A-Za-z0-9+/]+={0,2}$/.test(row.ink_base64))packetInvalid();
+      const raw=atob(row.ink_base64);
+      if(raw.length!==n)packetInvalid();
+      const ink=Uint8Array.from(raw,c=>c.charCodeAt(0));
+      const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",ink));
+      if([...digest].map(b=>b.toString(16).padStart(2,"0")).join("")!==d.source_sha256)packetInvalid();
+      rows.push({draft:d,ink});
+    }
+    rows.sort((a,b)=>l.voice_names.indexOf(a.draft.voice)-l.voice_names.indexOf(b.draft.voice)||a.draft.measure-b.draft.measure);
+    return {layout:l,rows};
+  }
+  function clearLocalResult(){
+    localReview.candidate=null;
+    $("local-review-result").hidden=true;
+    $("local-review-events").textContent="";
+  }
+  function clearLocalPacket(){
+    localReview.packet=null;localReview.rows=[];
+    clearLocalResult();
+    $("local-review-rows").replaceChildren();
+    $("local-review-confirm").checked=false;
+    $("local-review-content").hidden=true;
+    $("local-review-layout").textContent="";
+  }
+  function updateLocalControls(){
+    $("local-review-file").disabled=state.busy;
+    $("local-review-confirm").disabled=state.busy||!localReview.packet;
+    for(const r of localReview.rows){r.input.disabled=state.busy;r.confirm.disabled=state.busy;}
+    $("validate-local-review").disabled=state.busy||!localReview.packet||
+      !$("local-review-confirm").checked||!localReview.rows.every(r=>r.confirm.checked&&r.input.value.trim());
+    $("apply-local-review").disabled=state.busy||!localReview.candidate;
+  }
+  function renderLocalPacket(packet){
+    localReview.packet=packet;
+    const l=packet.layout;
+    const octaves=Object.entries(l.source_octaves).map(([k,v])=>cap(k)+": "+v).join(", ")||"default octave 4";
+    const marks=Object.entries(l.source_digit_offsets).map(([k,v])=>k+": "+v).join(", ")||"none mapped";
+    $("local-review-layout").textContent=l.key_signature+" · "+l.time_signature+" · "+l.voice_names.map(cap).join(", ")+" · "+
+      l.expected_measures+" full measure(s) per voice. Source octaves: "+octaves+". Positioned marks: "+marks+". Explicit rests only.";
+    for(const row of packet.rows){
+      const d=row.draft,wrap=document.createElement("section");
+      wrap.className="local-review-row";
+      const heading=document.createElement("h4");heading.textContent=cap(d.voice)+" · Measure "+d.measure;
+      const scroll=document.createElement("div");scroll.className="local-source-scroll";scroll.tabIndex=0;
+      const canvas=document.createElement("canvas");canvas.width=d.pixel_width;canvas.height=64;
+      canvas.setAttribute("aria-label","Source crop for "+heading.textContent);canvas.setAttribute("role","img");
+      const ctx=canvas.getContext("2d"),image=ctx.createImageData(d.pixel_width,64);
+      for(let i=0;i<row.ink.length;i++){const shade=255-row.ink[i],j=i*4;image.data[j]=image.data[j+1]=image.data[j+2]=shade;image.data[j+3]=255;}
+      ctx.putImageData(image,0,0);scroll.append(canvas);
+      const evidence=document.createElement("details"),summary=document.createElement("summary");
+      summary.textContent=d.regions.length+" visual region(s), "+d.regions.filter(r=>r.label===null).length+" unresolved";
+      const list=document.createElement("ol");list.className="local-evidence";
+      for(const r of d.regions){
+        const li=document.createElement("li");
+        li.textContent="Pixels "+r.start+"–"+r.end+": "+(r.label===null?"Unresolved":r.label)+
+          (r.segmentation==="weak_bridge"?" (possible split — review)":"")+
+          " · confidence "+(r.confidence_bp/100).toFixed(1)+"% · shape "+(r.shape_bp/100).toFixed(1)+"%";
+        list.append(li);
+      }
+      evidence.append(summary,list);
+      const label=document.createElement("label");label.className="reverse-field";label.textContent="Verified traditional notation";
+      const input=document.createElement("textarea");input.className="text-input";input.rows=2;input.maxLength=2048;input.spellcheck=false;
+      label.append(input);
+      const confirmLabel=document.createElement("label");confirmLabel.className="reverse-consent";
+      const confirm=document.createElement("input");confirm.type="checkbox";
+      const text=document.createElement("span");text.textContent="I checked the complete crop and resolved every region and omission.";
+      confirmLabel.append(confirm,text);
+      input.addEventListener("input",()=>{confirm.checked=false;clearLocalResult();updateLocalControls();});
+      confirm.addEventListener("change",()=>{clearLocalResult();updateLocalControls();});
+      wrap.append(heading,scroll,evidence,label,confirmLabel);
+      $("local-review-rows").append(wrap);
+      localReview.rows.push({draft:d,input,confirm});
+    }
+    $("local-review-content").hidden=false;
+  }
+  $("local-review-file").addEventListener("change",async()=>{
+    if(state.busy)return;
+    clearLocalPacket();status("local-review-status","");
+    const file=$("local-review-file").files[0];
+    if(!file){updateLocalControls();return;}
+    setBusy(true);
+    try{
+      renderLocalPacket(await readLocalPacket(file));
+      status("local-review-status","Packet integrity checked locally. Review every crop before validation.");
+    }catch(error){
+      clearLocalPacket();
+      status("local-review-status","Cannot import this packet. Check its schema, size and source digest.",true);
+    }finally{setBusy(false);}
+  });
+  $("local-review-confirm").addEventListener("change",()=>{clearLocalResult();updateLocalControls();});
+  $("validate-local-review").addEventListener("click",async()=>{
+    if(state.busy||$("validate-local-review").disabled)return;
+    clearLocalResult();setBusy(true);status("local-review-status","Checking experimental review availability…");
+    try{
+      const response=await Sheet2TonicAccess.request(apiURL("/local-review-status"),{cache:"no-store",signal:AbortSignal.timeout(8000)});
+      if(!response.ok)throw new Error("Local review is unavailable on this backend.");
+      const info=await response.json();
+      if(!packetExact(info,["version","state","max_review_bytes"])||info.version!==1||
+         info.state!=="enabled"||info.max_review_bytes!==2*1024*1024)throw new Error("Experimental local review is disabled or incompatible.");
+      const l=localReview.packet.layout;
+      const measures=localReview.rows.map(r=>({draft:r.draft,reviewed_notation:r.input.value.trim(),
+        source_reviewed:true,all_regions_and_omissions_resolved:true}));
+      if(measures.some(r=>/[\r\n]/.test(r.reviewed_notation)))throw new Error("Enter one complete measure in each field.");
+      const payload={...l,layout_reviewed:true,measures};
+      if(new TextEncoder().encode(JSON.stringify(payload)).length>info.max_review_bytes)throw new Error("Reviewed notation exceeds the validation limit.");
+      status("local-review-status","Validating confirmed notation without AI…");
+      const result=await api("/validate-local-review",payload);
+      if(!packetExact(result,["version","basis","candidate"])||result.version!==1||result.basis!=="caller_reviewed_local_notation")
+        throw new Error("Invalid local review response.");
+      const candidate=validateImported(result.candidate,Object.fromEntries(l.voice_names.map(v=>[v,v])));
+      if(candidate.key_signature!==l.key_signature||candidate.time_signature!==l.time_signature||
+         candidate.pickup_duration!=null||candidate.closing_duration!=null||
+         candidate.voices.some(v=>v.measures.length!==l.expected_measures))throw new Error("Validated layout does not match the packet.");
+      localReview.candidate=candidate;
+      $("local-review-events").textContent=candidate.voices.map(v=>cap(v.name)+":\n"+v.measures.join("\n")).join("\n\n");
+      $("local-review-result").hidden=false;
+      status("local-review-status","Review validated. Replace editor explicitly; no staff score was generated.");
+    }catch(error){clearLocalResult();status("local-review-status",error.message,true);}
+    finally{setBusy(false);}
+  });
+  $("apply-local-review").addEventListener("click",()=>{
+    if(state.busy||!localReview.candidate)return;
+    useRequest({...localReview.candidate,title:$("score-title").value.trim()});
+    clearLocalPacket();$("local-review-file").value="";
+    status("local-review-status","Reviewed events copied into the editor. Engrave explicitly.");
+    status("editor-status","Reviewed local events copied to editor.");
+    updateControls();
   });
 
   updateVoices(); updateControls();
