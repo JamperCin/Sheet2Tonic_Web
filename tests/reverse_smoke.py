@@ -113,6 +113,38 @@ def main():
         page.locator("#voice-soprano").fill("d:1/2 r:3/2 m:1 f:1")
         page.locator("#normalize-score").click()
         expect(page.locator("#normalize-text")).to_contain_text("d:1/2 r:3/2 m:1 f:1")
+        # A silent odd-meter bar uses the exact bar duration, not an
+        # unsupported ordinary note glyph. Verify actual render/download/import.
+        page.locator("#time-signature").select_option("5/4")
+        expect(page.locator("#rhythm-hint")).to_contain_text("R:5")
+        page.locator("#voice-soprano").fill("R:5\nd:4 R:1")
+        page.locator("#normalize-score").click()
+        expect(page.locator("#normalize-text")).to_contain_text("R:5")
+        page.locator("#apply-normalized").click()
+        page.locator("#render-score").click()
+        expect(page.locator("#score-page")).to_be_visible(timeout=45000)
+        with page.expect_download() as odd_download:
+            page.locator("#download-musicxml").click()
+        odd_xml=Path(odd_download.value.path()).read_bytes()
+        rest=ET.fromstring(odd_xml).find(".//note")
+        assert rest.find("rest").get("measure") == "yes" and rest.findtext("duration") == "320"
+        with page.expect_download(timeout=45000) as odd_pdf:
+            page.locator("#download-staff-pdf").click()
+        assert Path(odd_pdf.value.path()).read_bytes().startswith(b"%PDF")
+        page.locator("#exact-import summary").click()
+        page.locator("#import-file").set_input_files({
+            "name":"odd-rest.musicxml", "mimeType":"application/xml", "buffer":odd_xml,
+        })
+        page.locator("#inspect-parts").click()
+        expect(page.locator("#import-mapping")).to_be_visible(timeout=45000)
+        expect(page.locator("#import-parts select")).to_have_count(1)
+        expect(page.locator("#import-parts select")).to_have_value("soprano")
+        page.locator("#convert-import").click()
+        expect(page.locator("#import-events")).to_contain_text("R:5")
+        page.locator("#apply-import").click()
+        expect(page.locator("#time-signature")).to_have_value("5/4")
+        expect(page.locator("#voice-soprano")).to_have_value("R:5\nd:4 R:1")
+        page.locator("#exact-import summary").click()
         page.locator("#load-example").click()
         expect(page.locator("#voice-bass")).to_be_visible()
         page.locator("#normalize-score").click()

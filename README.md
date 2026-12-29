@@ -195,3 +195,13 @@ changes invalidate old plans and cancel in-flight requests; an unavailable or
 incompatible response leaves ordinary conversion controls available.
 Run `node --test tests/*.test.cjs` and, with the matching local backend and
 local build running, `python tests/conversion_agent_smoke.py`.
+
+### Complete silent measures
+
+In explicit mode, use the actual quarter-note length of a completely
+silent nominal measure: for example `R:5` in 5/4 or `R:11/2` in 11/8.
+The matching backend now supports meter-length rests outside the
+ordinary note-duration vocabulary when they fill an entire regular bar.
+This does not allow arbitrary pitched durations or partial-bar rests.
+The browser smoke includes the actual MusicXML/PDF download and exact
+re-import of a 5/4 silent bar.
