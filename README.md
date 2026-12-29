@@ -77,7 +77,7 @@ The strict interchange subset supports up to four independently timed vocal line
 including two voices per staff with explicit MusicXML voice/staff identities. Each
 line must have complete aligned measures, explicit aligned key and meter schedules and supported
 durations. Same-pitch start/stop ties are preserved. Re-engraving uses separate
-vocal staves. MXL, ambiguous chord notation, lyrics, alternate endings and unsupported tuplet structures
+vocal staves. MXL, ambiguous chord notation, lyrics, complex jumps and unsupported tuplet structures
 remain unsupported. The original display/OMR converter is unchanged.
 
 ### Opening pickups
@@ -242,5 +242,19 @@ voice, after key/meter changes, or `@repeat=both;` for a single full
 repeated measure. Exact import, normalization, MusicXML and PDF retain
 the written repeat signs without expanding measures. Only explicitly
 paired, nonnested twice-played sections are supported; no ties crossing
-repeat boundaries, repeat signs on shortened measures, alternate endings
-or implicit starts. Recognition, correction and append remain repeat-free.
+repeat boundaries, repeat signs on shortened measures, complex jumps
+or implicit starts. See alternate ending support below. Recognition, correction and append remain repeat-free.
+
+### Explicit first and second endings
+
+After a common repeat body, put `@repeat=end; @ending=1-both;` on
+a one-bar first ending and `@ending=2-both;` on the immediately
+following second ending. Use `1-start` / `1-stop` and `2-start` /
+`2-stop` for multi-bar brackets (prefix each with `@ending=` and
+terminate with a semicolon); the first stop must accompany the repeat
+end. Use `2-discontinue` or `2-both-discontinue` for an open second
+bracket. Every selected voice must declare identical endpoints.
+Written measure count remains unchanged. The normalization contract
+checks both bracket endpoints including stop versus discontinue.
+No third/compound endings, jumps, nested repeats or signature changes
+within the first ending. Optical recognition and append remain fixed-context.

@@ -201,7 +201,7 @@ def main():
             route.fulfill(response=response, json=data)
         page.route("**/tonic-to-sheet/normalize", drop_meter)
         page.locator("#normalize-score").click()
-        expect(page.locator("#editor-status")).to_contain_text("did not preserve the key, meter and repeat schedule")
+        expect(page.locator("#editor-status")).to_contain_text("did not preserve the key, meter, repeat and ending schedule")
         expect(page.locator("#normalize-result")).to_be_hidden()
         page.unroute("**/tonic-to-sheet/normalize", drop_meter)
         page.locator("#normalize-score").click()
@@ -290,7 +290,7 @@ def main():
             route.fulfill(response=response,json=data)
         page.route("**/tonic-to-sheet/normalize",drop_repeats)
         page.locator("#normalize-score").click()
-        expect(page.locator("#editor-status")).to_contain_text("did not preserve the key, meter and repeat schedule")
+        expect(page.locator("#editor-status")).to_contain_text("did not preserve the key, meter, repeat and ending schedule")
         expect(page.locator("#normalize-result")).to_be_hidden()
         page.unroute("**/tonic-to-sheet/normalize",drop_repeats)
         page.locator("#normalize-score").click()
@@ -314,6 +314,49 @@ def main():
         expect(page.locator("#import-parts select")).to_have_count(2,timeout=45000)
         page.locator("#convert-import").click()
         expect(page.locator("#import-meta")).to_contain_text("+ repeats")
+        page.locator("#apply-import").click()
+        expect(page.locator("#voice-soprano")).to_have_value(soprano)
+        expect(page.locator("#voice-bass")).to_have_value(bass)
+        page.locator("#exact-import summary").click()
+        # Alternate ending boundaries, including an open second bracket,
+        # must survive import and normalize without unfolding the score.
+        soprano="@repeat=start; T3:2 d:1/3 R:1/3 m:1/3 R:1\n@repeat=end; @ending=1-both; m:2\n@ending=2-both-discontinue; r:2"
+        bass="@repeat=start; R:2\n@repeat=end; @ending=1-both; R:2\n@ending=2-both-discontinue; R:2"
+        page.locator("#voice-soprano").fill(soprano)
+        page.locator("#voice-bass").fill(bass)
+        def drop_endings(route):
+            response=route.fetch()
+            data=response.json()
+            for voice in data["voices"]:
+                voice["measures"]=[re.sub(r"@ending=[^;]+; ","",bar) for bar in voice["measures"]]
+            route.fulfill(response=response,json=data)
+        page.route("**/tonic-to-sheet/normalize",drop_endings)
+        page.locator("#normalize-score").click()
+        expect(page.locator("#editor-status")).to_contain_text("did not preserve the key, meter, repeat and ending schedule")
+        expect(page.locator("#normalize-result")).to_be_hidden()
+        page.unroute("**/tonic-to-sheet/normalize",drop_endings)
+        page.locator("#normalize-score").click()
+        expect(page.locator("#normalize-text")).to_contain_text("@ending=2-both-discontinue;")
+        page.locator("#apply-normalized").click()
+        page.locator("#render-score").click()
+        expect(page.locator("#score-page")).to_be_visible(timeout=45000)
+        expect(page.locator("#preview-meta")).to_contain_text("+ endings")
+        with page.expect_download() as ed:
+            page.locator("#download-musicxml").click()
+        ending_xml=Path(ed.value.path()).read_bytes()
+        for part in ET.fromstring(ending_xml).findall("part"):
+            assert len(part.findall("measure")) == 3
+            assert [(e.get("number"),e.get("type")) for e in part.findall("measure/barline/ending")] == [
+                ("1","start"),("1","stop"),("2","start"),("2","discontinue")]
+        with page.expect_download(timeout=45000) as ep:
+            page.locator("#download-staff-pdf").click()
+        assert Path(ep.value.path()).read_bytes().startswith(b"%PDF")
+        page.locator("#exact-import summary").click()
+        page.locator("#import-file").set_input_files({"name":"endings.musicxml","mimeType":"application/xml","buffer":ending_xml})
+        page.locator("#inspect-parts").click()
+        expect(page.locator("#import-parts select")).to_have_count(2,timeout=45000)
+        page.locator("#convert-import").click()
+        expect(page.locator("#import-meta")).to_contain_text("+ endings")
         page.locator("#apply-import").click()
         expect(page.locator("#voice-soprano")).to_have_value(soprano)
         expect(page.locator("#voice-bass")).to_have_value(bass)
@@ -811,7 +854,7 @@ def main():
         if os.getenv("SMOKE_MOBILE_SCREENSHOT"):
             page.screenshot(path=os.environ["SMOKE_MOBILE_SCREENSHOT"], full_page=True)
         browser.close()
-    print("Reverse workspace smoke test passed: editing, normalization, engraving, downloads, exact separate/shared-staff MusicXML import and tied-note, pickup, mixed-meter, tuplet and repeat round trips, rejection, PDF page/region preparation and advisory ruled and connected-frame suggestions, positioned digit mapping, simulated AI review/append and mobile zoom.")
+    print("Reverse workspace smoke test passed: editing, normalization, engraving, downloads, exact separate/shared-staff MusicXML import and tied-note, pickup, mixed-meter, tuplet, repeat and ending round trips, rejection, PDF page/region preparation and advisory ruled and connected-frame suggestions, positioned digit mapping, simulated AI review/append and mobile zoom.")
 
 
 if __name__ == "__main__":

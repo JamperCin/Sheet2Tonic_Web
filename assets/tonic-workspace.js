@@ -230,7 +230,7 @@
     }
     $("rhythm-hint").textContent = $("rhythm-format").value === "traditional" ?
       "Use : between beats, | at the midpoint, . for half-beats, spaced commas for subdivisions, R for rests, - for sustain (including at the start of the next measure). Attached commas mark lower octaves. Off-beat sustains crossing the next grid pulse are written as ties; use explicit durations for exact source glyphs." :
-      "Write syllable:duration in quarter lengths, e.g. d:2~ d:2 for one tied note. ~ ties to the next identical pitch in the same voice, even across measures. Use R:1 for a one-quarter rest, or R:5 for a completely silent 5/4 measure. For a new key or meter at a measure boundary, enter @key=G major; and/or @meter=3/4; (in that order) before events in every selected voice. Set the opening key and meter in the selectors. Add @repeat=start; or @repeat=end; after any key/meter declarations in every selected voice. Use @repeat=both; for one repeated bar. For a triplet, enter T3:2 d:1/3 r:1/3 m:1/3 (three equal written values in the time of two).";
+      "Write syllable:duration in quarter lengths, e.g. d:2~ d:2 for one tied note. ~ ties to the next identical pitch in the same voice, even across measures. Use R:1 for a one-quarter rest, or R:5 for a completely silent 5/4 measure. For a new key or meter at a measure boundary, enter @key=G major; and/or @meter=3/4; (in that order) before events in every selected voice. Set the opening key and meter in the selectors. Add @repeat=start; or @repeat=end; after any key/meter declarations in every selected voice. Use @repeat=both; for one repeated bar. For alternate endings use @repeat=end; @ending=1-both; then @ending=2-both; after a common repeated body. For a triplet, enter T3:2 d:1/3 r:1/3 m:1/3 (three equal written values in the time of two).";
   }
   function resetPreview(message = "") {
     typedPlanner?.invalidate();
@@ -449,7 +449,7 @@
         const bar = voice.measures[barIndex];
         if (!/(?:^|\s)T/.test(bar)) continue;
         if (request.rhythm_format !== "explicit") throw new Error("Tuplets require explicit durations.");
-        const tokens = bar.replace(/^(?:@key=[^;\r\n]{1,16};[ \t]+)?(?:@meter=[^;\r\n]{1,8};[ \t]+)?(?:@repeat=(?:start|end|both);[ \t]+)?/, "").trim().split(/\s+/);
+        const tokens = bar.replace(/^(?:@key=[^;\r\n]{1,16};[ \t]+)?(?:@meter=[^;\r\n]{1,8};[ \t]+)?(?:@repeat=(?:start|end|both);[ \t]+)?(?:@ending=(?:1-(?:start|stop|both)|2-(?:start|stop|both|discontinue|both-discontinue));[ \t]+)?/, "").trim().split(/\s+/);
         let remaining = 0, index = 0;
         for (const token of tokens) {
           if (token.startsWith("T")) {
@@ -473,30 +473,52 @@
   function contextLabel(request) {
     const has = tag => request.voices.some(v => v.measures.some(bar => bar.includes(tag)));
     return request.key_signature + (has("@key=") ? " + key changes" : "") + " · " +
-      request.time_signature + (has("@meter=") ? " + meter changes" : "") + (requestHasTupletMarkers(request) ? " + tuplets" : "") + (has("@repeat=") ? " + repeats" : "");
+      request.time_signature + (has("@meter=") ? " + meter changes" : "") + (requestHasTupletMarkers(request) ? " + tuplets" : "") + (has("@repeat=") ? " + repeats" : "") + (has("@ending=") ? " + endings" : "");
   }
   // Check both kinds of directives independently, including equal-length
   // meter changes such as 3/4 -> 6/8. Never silently drop a change.
   function contextSchedule(request) {
-    let key = request.key_signature, meter = request.time_signature, repeating = false;
+    let key = request.key_signature, meter = request.time_signature, repeating = false, endingState = null;
     const schedule = [];
     for (let i = 0; i < request.voices[0].measures.length; i++) {
       const markers = request.voices.map(v => {
         const bar = v.measures[i];
-        if (!bar.includes("@")) return [null, null, null];
-        const m = /^(?:@key=([^;\r\n]{1,16});[ \t]+)?(?:@meter=([^;\r\n]{1,8});[ \t]+)?(?:@repeat=(start|end|both);[ \t]+)?([^@\r\n]+)$/.exec(bar);
+        if (!bar.includes("@")) return [null, null, null, null];
+        const m = /^(?:@key=([^;\r\n]{1,16});[ \t]+)?(?:@meter=([^;\r\n]{1,8});[ \t]+)?(?:@repeat=(start|end|both);[ \t]+)?(?:@ending=(1-(?:start|stop|both)|2-(?:start|stop|both|discontinue|both-discontinue));[ \t]+)?([^@\r\n]+)$/.exec(bar);
         const k = m?.[1]?.trim().replaceAll("♭","b").replaceAll("♯","#") ?? null;
         const t = m?.[2]?.trim() ?? null;
         const repeat = m?.[3] ?? null;
-        if (!m || !m[4].trim() || (k !== null && ![...$("key-signature").options].some(o => o.value === k)) ||
+        const ending = m?.[4] ?? null;
+        if (!m || !m[5].trim() || (k !== null && ![...$("key-signature").options].some(o => o.value === k)) ||
             (t !== null && ![...$("time-signature").options].some(o => o.value === t)))
-          throw new Error("Use supported @key, @meter and/or @repeat declarations followed by events.");
-        return [k, t, repeat];
+          throw new Error("Use supported @key, @meter, @repeat and/or @ending declarations followed by events.");
+        return [k, t, repeat, ending];
       });
-      const [k, t, repeat] = markers[0];
-      if (markers.some(([vk, vt, vr]) => vk !== k || vt !== t || vr !== repeat) ||
+      const [k, t, repeat, ending] = markers[0];
+      if (markers.some(([vk, vt, vr, ve]) => vk !== k || vt !== t || vr !== repeat || ve !== ending) ||
           (i === 0 && (k !== null || t !== null)) || k === key || t === meter)
-        throw new Error("Use the same non-redundant key and meter changes and repeat signs in all voices; set the opening context in the selectors.");
+        throw new Error("Use the same non-redundant key and meter changes, repeat signs and endings in all voices; set the opening context in the selectors.");
+      const label = ending?.[0] ?? null, kind = ending?.slice(2) ?? null;
+      const left = ["start","both","both-discontinue"].includes(kind) ? label : null;
+      const right = kind && kind !== "start" ? label : null;
+      const starts = repeat === "start" || repeat === "both", ends = repeat === "end" || repeat === "both";
+      if (endingState === "await-second" && left !== "2") throw new Error("Second ending must follow the first ending immediately.");
+      if (left === "1") {
+        if (endingState !== null || !repeating || starts) throw new Error("First ending requires a preceding explicit repeat body.");
+        endingState = "first";
+      } else if (left === "2") {
+        if (endingState !== "await-second" || repeating || repeat !== null) throw new Error("Second ending requires a completed first ending.");
+        endingState = "second";
+      }
+      if (endingState === "first") {
+        if (starts || ends !== (right === "1")) throw new Error("First ending must stop at the backward repeat.");
+        if (k !== null || t !== null) throw new Error("Key or meter changes within the first ending are unsupported.");
+      } else if (endingState === "second" && repeat !== null) throw new Error("Repeat signs inside the second ending are unsupported.");
+      if (right !== null) {
+        if (endingState === "first" && right === "1") endingState = "await-second";
+        else if (endingState === "second" && right === "2") endingState = null;
+        else throw new Error("Ending stop must match its explicit start.");
+      }
       if (k !== null) key = k;
       if (t !== null) meter = t;
       if (repeat === "start" || repeat === "both") {
@@ -507,9 +529,10 @@
         if (!repeating) throw new Error("Repeat end requires an explicit start.");
         repeating = false;
       }
-      schedule.push([key, meter, repeat]);
+      schedule.push([key, meter, repeat, ending]);
     }
     if (repeating) throw new Error("Unclosed repeat section.");
+    if (endingState !== null) throw new Error("Incomplete first/second ending pair.");
     return schedule;
   }
   function updateControls() {
@@ -851,7 +874,7 @@
       const normalized = await api("/normalize", request);
       const reviewed = validateImported(normalized, Object.fromEntries(request.voices.map(v => [v.name, v.name])));
       if (JSON.stringify(contextSchedule(request)) !== JSON.stringify(contextSchedule(reviewed)))
-        throw new Error("Normalization did not preserve the key, meter and repeat schedule.");
+        throw new Error("Normalization did not preserve the key, meter, repeat and ending schedule.");
       if (JSON.stringify(tupletSchedule(request)) !== JSON.stringify(tupletSchedule(reviewed)))
         throw new Error("Normalization did not preserve the tuplet grouping.");
       state.normalized = reviewed;
@@ -1169,7 +1192,7 @@
           request.key_signature !== candidate.key_signature || request.time_signature !== candidate.time_signature ||
           request.voices.length !== candidate.voices.length ||
           request.voices.some(v => !candidate.voices.some(p => p.name === v.name))) {
-        throw new Error("Append requires an explicit full-measure score with one fixed matching key, meter and voices, without tuplets or repeats.");
+        throw new Error("Append requires an explicit full-measure score with one fixed matching key, meter and voices, without tuplets, repeats or endings.");
       }
       if (request.voices[0].measures.length + candidate.voices[0].measures.length > 64) throw new Error("The combined score would exceed 64 measures per voice.");
       setBusy(true);
