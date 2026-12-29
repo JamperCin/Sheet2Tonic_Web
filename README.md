@@ -77,7 +77,7 @@ The strict interchange subset supports up to four independently timed vocal line
 including two voices per staff with explicit MusicXML voice/staff identities. Each
 line must have complete aligned measures, explicit aligned key and meter schedules and supported
 durations. Same-pitch start/stop ties are preserved. Re-engraving uses separate
-vocal staves. MXL, ambiguous chord notation, lyrics, repeats and unsupported tuplet structures
+vocal staves. MXL, ambiguous chord notation, lyrics, alternate endings and unsupported tuplet structures
 remain unsupported. The original display/OMR converter is unchanged.
 
 ### Opening pickups
@@ -234,3 +234,13 @@ MusicXML import/export and staff PDF preserve the group. The editor
 compares group locations and ratios in normalized responses. Nested,
 mixed-value and cross-measure groups remain unsupported. Image
 recognition, correction and automatic append remain tuplet-free.
+
+### Explicit paired repeat signs
+
+Use `@repeat=start;` and `@repeat=end;` before the events in every
+voice, after key/meter changes, or `@repeat=both;` for a single full
+repeated measure. Exact import, normalization, MusicXML and PDF retain
+the written repeat signs without expanding measures. Only explicitly
+paired, nonnested twice-played sections are supported; no ties crossing
+repeat boundaries, repeat signs on shortened measures, alternate endings
+or implicit starts. Recognition, correction and append remain repeat-free.

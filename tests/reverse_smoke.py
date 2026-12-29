@@ -201,7 +201,7 @@ def main():
             route.fulfill(response=response, json=data)
         page.route("**/tonic-to-sheet/normalize", drop_meter)
         page.locator("#normalize-score").click()
-        expect(page.locator("#editor-status")).to_contain_text("did not preserve the key and meter schedule")
+        expect(page.locator("#editor-status")).to_contain_text("did not preserve the key, meter and repeat schedule")
         expect(page.locator("#normalize-result")).to_be_hidden()
         page.unroute("**/tonic-to-sheet/normalize", drop_meter)
         page.locator("#normalize-score").click()
@@ -272,6 +272,48 @@ def main():
         page.locator("#convert-import").click()
         expect(page.locator("#import-meta")).to_contain_text("+ tuplets")
         expect(page.locator("#import-events")).to_contain_text("T2:3 d:3/4 d:3/4")
+        page.locator("#apply-import").click()
+        expect(page.locator("#voice-soprano")).to_have_value(soprano)
+        expect(page.locator("#voice-bass")).to_have_value(bass)
+        page.locator("#exact-import summary").click()
+        # Whole repeat schedules must survive normalization, even when notes do not change.
+        page.locator("#time-signature").select_option("2/4")
+        soprano="@repeat=start; T3:2 d:1/3 R:1/3 m:1/3 R:1\n@repeat=end; R:2"
+        bass="@repeat=start; R:2\n@repeat=end; R:2"
+        page.locator("#voice-soprano").fill(soprano)
+        page.locator("#voice-bass").fill(bass)
+        def drop_repeats(route):
+            response=route.fetch()
+            data=response.json()
+            for voice in data["voices"]:
+                voice["measures"]=[bar.split("; ",1)[-1] for bar in voice["measures"]]
+            route.fulfill(response=response,json=data)
+        page.route("**/tonic-to-sheet/normalize",drop_repeats)
+        page.locator("#normalize-score").click()
+        expect(page.locator("#editor-status")).to_contain_text("did not preserve the key, meter and repeat schedule")
+        expect(page.locator("#normalize-result")).to_be_hidden()
+        page.unroute("**/tonic-to-sheet/normalize",drop_repeats)
+        page.locator("#normalize-score").click()
+        expect(page.locator("#normalize-text")).to_contain_text("@repeat=start; T3:2")
+        page.locator("#apply-normalized").click()
+        page.locator("#render-score").click()
+        expect(page.locator("#score-page")).to_be_visible(timeout=45000)
+        expect(page.locator("#preview-meta")).to_contain_text("+ repeats")
+        with page.expect_download() as rd:
+            page.locator("#download-musicxml").click()
+        repeat_xml=Path(rd.value.path()).read_bytes()
+        for part in ET.fromstring(repeat_xml).findall("part"):
+            assert len(part.findall("measure"))==2
+            assert [r.get("direction") for r in part.findall("measure/barline/repeat")]==["forward","backward"]
+        with page.expect_download(timeout=45000) as rp:
+            page.locator("#download-staff-pdf").click()
+        assert Path(rp.value.path()).read_bytes().startswith(b"%PDF")
+        page.locator("#exact-import summary").click()
+        page.locator("#import-file").set_input_files({"name":"repeat.musicxml","mimeType":"application/xml","buffer":repeat_xml})
+        page.locator("#inspect-parts").click()
+        expect(page.locator("#import-parts select")).to_have_count(2,timeout=45000)
+        page.locator("#convert-import").click()
+        expect(page.locator("#import-meta")).to_contain_text("+ repeats")
         page.locator("#apply-import").click()
         expect(page.locator("#voice-soprano")).to_have_value(soprano)
         expect(page.locator("#voice-bass")).to_have_value(bass)
@@ -769,7 +811,7 @@ def main():
         if os.getenv("SMOKE_MOBILE_SCREENSHOT"):
             page.screenshot(path=os.environ["SMOKE_MOBILE_SCREENSHOT"], full_page=True)
         browser.close()
-    print("Reverse workspace smoke test passed: editing, normalization, engraving, downloads, exact separate/shared-staff MusicXML import and tied-note and pickup round trip, rejection, PDF page/region preparation and advisory ruled and connected-frame suggestions, positioned digit mapping, simulated AI review/append and mobile zoom.")
+    print("Reverse workspace smoke test passed: editing, normalization, engraving, downloads, exact separate/shared-staff MusicXML import and tied-note, pickup, mixed-meter, tuplet and repeat round trips, rejection, PDF page/region preparation and advisory ruled and connected-frame suggestions, positioned digit mapping, simulated AI review/append and mobile zoom.")
 
 
 if __name__ == "__main__":
