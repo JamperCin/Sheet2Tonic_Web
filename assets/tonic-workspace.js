@@ -230,7 +230,7 @@
     }
     $("rhythm-hint").textContent = $("rhythm-format").value === "traditional" ?
       "Use : between beats, | at the midpoint, . for half-beats, spaced commas for subdivisions, R for rests, - for sustain (including at the start of the next measure). Attached commas mark lower octaves. Off-beat sustains crossing the next grid pulse are written as ties; use explicit durations for exact source glyphs." :
-      "Write syllable:duration in quarter lengths, e.g. d:2~ d:2 for one tied note. ~ ties to the next identical pitch in the same voice, even across measures. Use R:1 for a one-quarter rest, or R:5 for a completely silent 5/4 measure. For a new key at a measure boundary, enter @key=G major; before the events in every selected voice (opening key stays in the selector).";
+      "Write syllable:duration in quarter lengths, e.g. d:2~ d:2 for one tied note. ~ ties to the next identical pitch in the same voice, even across measures. Use R:1 for a one-quarter rest, or R:5 for a completely silent 5/4 measure. For a new key or meter at a measure boundary, enter @key=G major; and/or @meter=3/4; (in that order) before events in every selected voice. Set the opening key and meter in the selectors.";
   }
   function resetPreview(message = "") {
     typedPlanner?.invalidate();
@@ -429,11 +429,43 @@
   function hasPartialMeasures() {
     return Boolean($("pickup-duration").value.trim() || $("closing-duration").value.trim());
   }
-  function hasKeyMarkers() {
+  function hasContextMarkers() {
     return activeVoices().some(name => editors.get(name).input.value.includes("@"));
   }
-  function requestHasKeyMarkers(request) {
+  function requestHasContextMarkers(request) {
     return request.voices.some(voice => voice.measures.some(bar => bar.includes("@")));
+  }
+  function contextLabel(request) {
+    const has = tag => request.voices.some(v => v.measures.some(bar => bar.includes(tag)));
+    return request.key_signature + (has("@key=") ? " + key changes" : "") + " · " +
+      request.time_signature + (has("@meter=") ? " + meter changes" : "");
+  }
+  // Check both kinds of directives independently, including equal-length
+  // meter changes such as 3/4 -> 6/8. Never silently drop a change.
+  function contextSchedule(request) {
+    let key = request.key_signature, meter = request.time_signature;
+    const schedule = [];
+    for (let i = 0; i < request.voices[0].measures.length; i++) {
+      const markers = request.voices.map(v => {
+        const bar = v.measures[i];
+        if (!bar.includes("@")) return [null, null];
+        const m = /^(?:@key=([^;\r\n]{1,16});[ \t]+)?(?:@meter=([^;\r\n]{1,8});[ \t]+)?([^@\r\n]+)$/.exec(bar);
+        const k = m?.[1]?.trim().replaceAll("♭","b").replaceAll("♯","#") ?? null;
+        const t = m?.[2]?.trim() ?? null;
+        if (!m || !m[3].trim() || (k !== null && ![...$("key-signature").options].some(o => o.value === k)) ||
+            (t !== null && ![...$("time-signature").options].some(o => o.value === t)))
+          throw new Error("Use supported @key and/or @meter declarations followed by events.");
+        return [k, t];
+      });
+      const [k, t] = markers[0];
+      if (markers.some(([vk, vt]) => vk !== k || vt !== t) ||
+          (i === 0 && (k !== null || t !== null)) || k === key || t === meter)
+        throw new Error("Use the same non-redundant key and meter changes in all voices; set the opening context in the selectors.");
+      if (k !== null) key = k;
+      if (t !== null) meter = t;
+      schedule.push([key, meter]);
+    }
+    return schedule;
   }
   function updateControls() {
     const b = state.busy;
@@ -454,14 +486,14 @@
     $("apply-import").disabled = b || !state.importCandidate;
     $("download-staff-pdf").disabled = b || !state.scoreRequest;
     $("download-musicxml").disabled = b || !state.result;
-    $("recognize-image").disabled = b || hasPartialMeasures() || hasKeyMarkers() || !state.imageFile || !rowsValid || !$("ai-consent").checked;
+    $("recognize-image").disabled = b || hasPartialMeasures() || hasContextMarkers() || !state.imageFile || !rowsValid || !$("ai-consent").checked;
     $("apply-ai").disabled = b || !state.candidate || !$("ai-confirm").checked;
-    $("append-ai").disabled = b || !state.candidate || !$("ai-confirm").checked || $("rhythm-format").value !== "explicit" || hasPartialMeasures() || hasKeyMarkers();
+    $("append-ai").disabled = b || !state.candidate || !$("ai-confirm").checked || $("rhythm-format").value !== "explicit" || hasPartialMeasures() || hasContextMarkers();
     for (const field of $("ai-correction-editors").querySelectorAll("textarea")) field.disabled = b;
     $("ai-correction-confirm").disabled = b || !state.reviewContext;
     $("ai-validate-correction").disabled = b || !state.reviewContext || !$("ai-correction-confirm").checked;
     $("ai-use-correction").disabled = b || !state.correction;
-    $("ai-append-correction").disabled = b || !state.correction || $("rhythm-format").value !== "explicit" || hasPartialMeasures() || hasKeyMarkers();
+    $("ai-append-correction").disabled = b || !state.correction || $("rhythm-format").value !== "explicit" || hasPartialMeasures() || hasContextMarkers();
     $("ai-export-review").disabled = b || !state.correction;
     $("prev-page").disabled = b || state.page <= 0;
     $("next-page").disabled = b || !state.result || state.page >= state.result.page_count - 1;
@@ -673,20 +705,7 @@
         request.voices.some((p) => p.measures.length !== request.voices[0].measures.length)) {
       throw new Error("Backend returned invalid imported events.");
     }
-    let currentKey = request.key_signature;
-    for (let i=0;i<request.voices[0].measures.length;i++){
-      const markers = request.voices.map(v=>{
-        const bar=v.measures[i];
-        if(!bar.includes("@"))return null;
-        const m=/^@key=([A-G][b#]? (?:major|minor));[ \t]+([^@\r\n]+)$/.exec(bar);
-        if(!m || !m[2].trim() || ![...$("key-signature").options].some(o=>o.value===m[1]))
-          throw new Error("Backend returned an invalid key change.");
-        return m[1];
-      });
-      if(new Set(markers).size!==1 || (markers[0]!==null && (i===0 || markers[0]===currentKey)))
-        throw new Error("Backend returned inconsistent key changes.");
-      if(markers[0]!==null)currentKey=markers[0];
-    }
+    contextSchedule(request);
     return request;
   }
   $("import-file").addEventListener("change", () => {
@@ -739,7 +758,7 @@
         musicxml_text: state.importText, part_voices: mapping
       }), mapping);
       state.importCandidate = request;
-      $("import-meta").textContent = `${request.title || "Untitled score"} · ${request.key_signature}${requestHasKeyMarkers(request) ? " + key changes" : ""} · ${request.time_signature}`;
+      $("import-meta").textContent = `${request.title || "Untitled score"} · ${contextLabel(request)}`;
       $("import-events").textContent = formatEvents(request);
       $("import-review").hidden = false;
       status("import-status", "Review the exact events. Your existing editor has not changed.");
@@ -769,7 +788,7 @@
         throw new Error("The backend returned an invalid staff preview.");
       }
       state.result = result; state.scoreRequest = request;
-      $("preview-meta").textContent = request.key_signature + (requestHasKeyMarkers(request) ? " + key changes" : "") + " · " + request.time_signature + " · " +
+      $("preview-meta").textContent = contextLabel(request) + " · " +
         result.score.voices + " voice(s) · " + result.score.measures + " measure(s)";
       showPage(0);
       status("editor-status", "Score engraved. Review the preview before downloading.");
@@ -784,9 +803,10 @@
       const request = buildRequest();
       setBusy(true); status("editor-status", "Validating rhythm and pitches…");
       const normalized = await api("/normalize", request);
-      if (requestHasKeyMarkers(request) !== requestHasKeyMarkers(normalized))
-        throw new Error("Normalization did not preserve the key changes.");
-      state.normalized = validateImported(normalized, Object.fromEntries(request.voices.map(v => [v.name, v.name])));
+      const reviewed = validateImported(normalized, Object.fromEntries(request.voices.map(v => [v.name, v.name])));
+      if (JSON.stringify(contextSchedule(request)) !== JSON.stringify(contextSchedule(reviewed)))
+        throw new Error("Normalization did not preserve the key and meter schedule.");
+      state.normalized = reviewed;
       $("normalize-text").textContent = formatEvents(state.normalized);
       $("normalize-result").hidden = false;
       status("editor-status", "Explicit events are ready for review.");
@@ -1024,7 +1044,7 @@
   $("ai-consent").addEventListener("change", updateControls);
   $("ai-confirm").addEventListener("change", updateControls);
   $("recognize-image").addEventListener("click", async () => {
-    if (state.busy || hasPartialMeasures() || hasKeyMarkers() || !$("ai-consent").checked) return;
+    if (state.busy || hasPartialMeasures() || hasContextMarkers() || !$("ai-consent").checked) return;
     resetAI();
     try {
       const file = state.imageFile;
@@ -1097,7 +1117,7 @@
     if (state.busy || !candidate) return;
     try {
       const request = buildRequest();
-      if (request.rhythm_format !== "explicit" || request.pickup_duration || request.closing_duration || requestHasKeyMarkers(request) || requestHasKeyMarkers(candidate) ||
+      if (request.rhythm_format !== "explicit" || request.pickup_duration || request.closing_duration || requestHasContextMarkers(request) || requestHasContextMarkers(candidate) ||
           request.key_signature !== candidate.key_signature || request.time_signature !== candidate.time_signature ||
           request.voices.length !== candidate.voices.length ||
           request.voices.some(v => !candidate.voices.some(p => p.name === v.name))) {

@@ -75,10 +75,10 @@ cross-bar ties, and rejection of an unmatched tie without overwriting output.
 
 The strict interchange subset supports up to four independently timed vocal lines,
 including two voices per staff with explicit MusicXML voice/staff identities. Each
-line must have complete aligned measures, explicit fixed key and meter and supported
+line must have complete aligned measures, explicit aligned key and meter schedules and supported
 durations. Same-pitch start/stop ties are preserved. Re-engraving uses separate
-vocal staves. MXL, ambiguous chord notation, lyrics, repeats, tuplets,
-and changing time signatures remain unsupported. The original display/OMR converter is unchanged.
+vocal staves. MXL, ambiguous chord notation, lyrics, repeats and tuplets
+remain unsupported. The original display/OMR converter is unchanged.
 
 ### Opening pickups
 
@@ -213,5 +213,14 @@ measure with `@key=G major; ` (followed by its explicit notes or rests).
 All voices must agree at each change; the new key carries forward.
 The matching research backend validates the pitches and tied notes,
 and exact MusicXML import/export and PDF preserve the changes. Image
-recognition and review append remain fixed-key only. Changing meter
-and traditional source modulation remain unsupported.
+recognition and review append require a fixed key and meter. Traditional
+source modulation remains unsupported.
+
+### Explicit time signature changes
+
+Use `@meter=3/4; ` at the measure boundary in every voice. If both
+change, use `@key=G major; @meter=3/4; ` in that order. Every bar
+is validated against its local meter. Equal-duration changes (3/4 to
+6/8) remain distinct and are preserved in MusicXML and PDF. The
+normalization review verifies the complete key/meter schedule. A pickup
+and complementary shortened closing bar must share the same meter.

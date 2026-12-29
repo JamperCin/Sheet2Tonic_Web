@@ -183,6 +183,56 @@ def main():
         expect(page.locator("#voice-soprano")).to_have_value(soprano)
         expect(page.locator("#voice-bass")).to_have_value(bass)
         page.locator("#exact-import summary").click()
+        # Combined modulation, a same-duration meter change, and an odd full rest.
+        soprano = "s:4~\n@key=G major; @meter=3/4; d:2 R:1\n@meter=6/8; R:3\n@meter=5/4; R:5"
+        bass = "R:4\n@key=G major; @meter=3/4; R:3\n@meter=6/8; R:3\n@meter=5/4; R:5"
+        page.locator("#voice-soprano").fill(soprano)
+        page.locator("#voice-bass").fill(bass.replace("@meter=6/8; ", ""))
+        page.locator("#normalize-score").click()
+        expect(page.locator("#editor-status")).to_contain_text("all voices")
+        page.locator("#voice-bass").fill(bass)
+        # A valid-looking but incomplete response with a lost equal-length
+        # meter change must not become reviewable normalized events.
+        def drop_meter(route):
+            response = route.fetch()
+            data = response.json()
+            for voice in data["voices"]:
+                voice["measures"][2] = "R:3"
+            route.fulfill(response=response, json=data)
+        page.route("**/tonic-to-sheet/normalize", drop_meter)
+        page.locator("#normalize-score").click()
+        expect(page.locator("#editor-status")).to_contain_text("did not preserve the key and meter schedule")
+        expect(page.locator("#normalize-result")).to_be_hidden()
+        page.unroute("**/tonic-to-sheet/normalize", drop_meter)
+        page.locator("#normalize-score").click()
+        expect(page.locator("#normalize-text")).to_contain_text("@meter=6/8; R:3")
+        page.locator("#apply-normalized").click()
+        page.locator("#render-score").click()
+        expect(page.locator("#score-page")).to_be_visible(timeout=45000)
+        expect(page.locator("#preview-meta")).to_contain_text("+ meter changes")
+        with page.expect_download() as meter_download:
+            page.locator("#download-musicxml").click()
+        meter_xml = Path(meter_download.value.path()).read_bytes()
+        for part in ET.fromstring(meter_xml).findall("part"):
+            assert [(t.findtext("beats"), t.findtext("beat-type")) for t in part.findall("measure/attributes/time")] == [
+                ("4","4"), ("3","4"), ("6","8"), ("5","4")]
+            assert part.find("measure[@number='4']/note/rest").get("measure") == "yes"
+        with page.expect_download(timeout=45000) as meter_pdf:
+            page.locator("#download-staff-pdf").click()
+        assert Path(meter_pdf.value.path()).read_bytes().startswith(b"%PDF")
+        page.locator("#exact-import summary").click()
+        page.locator("#import-file").set_input_files({
+            "name": "meter-change.musicxml", "mimeType": "application/xml", "buffer": meter_xml,
+        })
+        page.locator("#inspect-parts").click()
+        expect(page.locator("#import-parts select")).to_have_count(2, timeout=45000)
+        page.locator("#convert-import").click()
+        expect(page.locator("#import-meta")).to_contain_text("+ meter changes")
+        expect(page.locator("#import-events")).to_contain_text("@key=G major; @meter=3/4; d:2 R:1")
+        page.locator("#apply-import").click()
+        expect(page.locator("#voice-soprano")).to_have_value(soprano)
+        expect(page.locator("#voice-bass")).to_have_value(bass)
+        page.locator("#exact-import summary").click()
         page.locator("#load-example").click()
         expect(page.locator("#voice-bass")).to_be_visible()
         page.locator("#normalize-score").click()
