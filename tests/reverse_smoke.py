@@ -145,6 +145,44 @@ def main():
         expect(page.locator("#time-signature")).to_have_value("5/4")
         expect(page.locator("#voice-soprano")).to_have_value("R:5\nd:4 R:1")
         page.locator("#exact-import summary").click()
+        # Explicit modulation: a G4 tie changes sol-fa from s to d.
+        page.locator("#time-signature").select_option("4/4")
+        page.locator("#key-signature").select_option("C major")
+        soprano = "s:4~\n@key=G major; d:4\n@key=C major; R:4"
+        bass = "R:4\n@key=G major; R:4\n@key=C major; R:4"
+        page.locator("#voice-soprano").fill(soprano)
+        page.locator('[data-voice="bass"]').check()
+        page.locator("#voice-bass").fill("R:4\nR:4\nR:4")
+        page.locator("#normalize-score").click()
+        expect(page.locator("#editor-status")).to_contain_text("all voices")
+        page.locator("#voice-bass").fill(bass)
+        page.locator("#normalize-score").click()
+        expect(page.locator("#normalize-text")).to_contain_text("@key=G major; d:4")
+        page.locator("#apply-normalized").click()
+        page.locator("#render-score").click()
+        expect(page.locator("#score-page")).to_be_visible(timeout=45000)
+        expect(page.locator("#preview-meta")).to_contain_text("+ key changes")
+        with page.expect_download() as mod_download:
+            page.locator("#download-musicxml").click()
+        mod_xml = Path(mod_download.value.path()).read_bytes()
+        for part in ET.fromstring(mod_xml).findall("part"):
+            assert [k.findtext("fifths") for k in part.findall("measure/attributes/key")] == ["0", "1", "0"]
+        with page.expect_download(timeout=45000) as mod_pdf:
+            page.locator("#download-staff-pdf").click()
+        assert Path(mod_pdf.value.path()).read_bytes().startswith(b"%PDF")
+        page.locator("#exact-import summary").click()
+        page.locator("#import-file").set_input_files({
+            "name": "key-change.musicxml", "mimeType": "application/xml", "buffer": mod_xml,
+        })
+        page.locator("#inspect-parts").click()
+        expect(page.locator("#import-parts select")).to_have_count(2, timeout=45000)
+        page.locator("#convert-import").click()
+        expect(page.locator("#import-meta")).to_contain_text("+ key changes")
+        expect(page.locator("#import-events")).to_contain_text("@key=G major; d:4")
+        page.locator("#apply-import").click()
+        expect(page.locator("#voice-soprano")).to_have_value(soprano)
+        expect(page.locator("#voice-bass")).to_have_value(bass)
+        page.locator("#exact-import summary").click()
         page.locator("#load-example").click()
         expect(page.locator("#voice-bass")).to_be_visible()
         page.locator("#normalize-score").click()

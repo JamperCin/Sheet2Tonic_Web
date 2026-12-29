@@ -78,7 +78,7 @@ including two voices per staff with explicit MusicXML voice/staff identities. Ea
 line must have complete aligned measures, explicit fixed key and meter and supported
 durations. Same-pitch start/stop ties are preserved. Re-engraving uses separate
 vocal staves. MXL, ambiguous chord notation, lyrics, repeats, tuplets,
-and changing signatures remain unsupported. The original display/OMR converter is unchanged.
+and changing time signatures remain unsupported. The original display/OMR converter is unchanged.
 
 ### Opening pickups
 
@@ -205,3 +205,13 @@ ordinary note-duration vocabulary when they fill an entire regular bar.
 This does not allow arbitrary pitched durations or partial-bar rests.
 The browser smoke includes the actual MusicXML/PDF download and exact
 re-import of a 5/4 silent bar.
+
+### Explicit key changes
+
+Use the opening key selector and prefix every selected voice's changed
+measure with `@key=G major; ` (followed by its explicit notes or rests).
+All voices must agree at each change; the new key carries forward.
+The matching research backend validates the pitches and tied notes,
+and exact MusicXML import/export and PDF preserve the changes. Image
+recognition and review append remain fixed-key only. Changing meter
+and traditional source modulation remain unsupported.

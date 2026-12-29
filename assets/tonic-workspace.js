@@ -230,7 +230,7 @@
     }
     $("rhythm-hint").textContent = $("rhythm-format").value === "traditional" ?
       "Use : between beats, | at the midpoint, . for half-beats, spaced commas for subdivisions, R for rests, - for sustain (including at the start of the next measure). Attached commas mark lower octaves. Off-beat sustains crossing the next grid pulse are written as ties; use explicit durations for exact source glyphs." :
-      "Write syllable:duration in quarter lengths, e.g. d:2~ d:2 for one tied note. ~ ties to the next identical pitch in the same voice, even across measures. Use R:1 for a one-quarter rest, or R:5 for a completely silent 5/4 measure.";
+      "Write syllable:duration in quarter lengths, e.g. d:2~ d:2 for one tied note. ~ ties to the next identical pitch in the same voice, even across measures. Use R:1 for a one-quarter rest, or R:5 for a completely silent 5/4 measure. For a new key at a measure boundary, enter @key=G major; before the events in every selected voice (opening key stays in the selector).";
   }
   function resetPreview(message = "") {
     typedPlanner?.invalidate();
@@ -429,6 +429,12 @@
   function hasPartialMeasures() {
     return Boolean($("pickup-duration").value.trim() || $("closing-duration").value.trim());
   }
+  function hasKeyMarkers() {
+    return activeVoices().some(name => editors.get(name).input.value.includes("@"));
+  }
+  function requestHasKeyMarkers(request) {
+    return request.voices.some(voice => voice.measures.some(bar => bar.includes("@")));
+  }
   function updateControls() {
     const b = state.busy;
     $("editor-fields").disabled = b;
@@ -448,14 +454,14 @@
     $("apply-import").disabled = b || !state.importCandidate;
     $("download-staff-pdf").disabled = b || !state.scoreRequest;
     $("download-musicxml").disabled = b || !state.result;
-    $("recognize-image").disabled = b || hasPartialMeasures() || !state.imageFile || !rowsValid || !$("ai-consent").checked;
+    $("recognize-image").disabled = b || hasPartialMeasures() || hasKeyMarkers() || !state.imageFile || !rowsValid || !$("ai-consent").checked;
     $("apply-ai").disabled = b || !state.candidate || !$("ai-confirm").checked;
-    $("append-ai").disabled = b || !state.candidate || !$("ai-confirm").checked || $("rhythm-format").value !== "explicit" || hasPartialMeasures();
+    $("append-ai").disabled = b || !state.candidate || !$("ai-confirm").checked || $("rhythm-format").value !== "explicit" || hasPartialMeasures() || hasKeyMarkers();
     for (const field of $("ai-correction-editors").querySelectorAll("textarea")) field.disabled = b;
     $("ai-correction-confirm").disabled = b || !state.reviewContext;
     $("ai-validate-correction").disabled = b || !state.reviewContext || !$("ai-correction-confirm").checked;
     $("ai-use-correction").disabled = b || !state.correction;
-    $("ai-append-correction").disabled = b || !state.correction || $("rhythm-format").value !== "explicit" || hasPartialMeasures();
+    $("ai-append-correction").disabled = b || !state.correction || $("rhythm-format").value !== "explicit" || hasPartialMeasures() || hasKeyMarkers();
     $("ai-export-review").disabled = b || !state.correction;
     $("prev-page").disabled = b || state.page <= 0;
     $("next-page").disabled = b || !state.result || state.page >= state.result.page_count - 1;
@@ -667,6 +673,20 @@
         request.voices.some((p) => p.measures.length !== request.voices[0].measures.length)) {
       throw new Error("Backend returned invalid imported events.");
     }
+    let currentKey = request.key_signature;
+    for (let i=0;i<request.voices[0].measures.length;i++){
+      const markers = request.voices.map(v=>{
+        const bar=v.measures[i];
+        if(!bar.includes("@"))return null;
+        const m=/^@key=([A-G][b#]? (?:major|minor));[ \t]+([^@\r\n]+)$/.exec(bar);
+        if(!m || !m[2].trim() || ![...$("key-signature").options].some(o=>o.value===m[1]))
+          throw new Error("Backend returned an invalid key change.");
+        return m[1];
+      });
+      if(new Set(markers).size!==1 || (markers[0]!==null && (i===0 || markers[0]===currentKey)))
+        throw new Error("Backend returned inconsistent key changes.");
+      if(markers[0]!==null)currentKey=markers[0];
+    }
     return request;
   }
   $("import-file").addEventListener("change", () => {
@@ -719,7 +739,7 @@
         musicxml_text: state.importText, part_voices: mapping
       }), mapping);
       state.importCandidate = request;
-      $("import-meta").textContent = `${request.title || "Untitled score"} · ${request.key_signature} · ${request.time_signature}`;
+      $("import-meta").textContent = `${request.title || "Untitled score"} · ${request.key_signature}${requestHasKeyMarkers(request) ? " + key changes" : ""} · ${request.time_signature}`;
       $("import-events").textContent = formatEvents(request);
       $("import-review").hidden = false;
       status("import-status", "Review the exact events. Your existing editor has not changed.");
@@ -749,7 +769,7 @@
         throw new Error("The backend returned an invalid staff preview.");
       }
       state.result = result; state.scoreRequest = request;
-      $("preview-meta").textContent = request.key_signature + " · " + request.time_signature + " · " +
+      $("preview-meta").textContent = request.key_signature + (requestHasKeyMarkers(request) ? " + key changes" : "") + " · " + request.time_signature + " · " +
         result.score.voices + " voice(s) · " + result.score.measures + " measure(s)";
       showPage(0);
       status("editor-status", "Score engraved. Review the preview before downloading.");
@@ -763,7 +783,10 @@
     try {
       const request = buildRequest();
       setBusy(true); status("editor-status", "Validating rhythm and pitches…");
-      state.normalized = await api("/normalize", request);
+      const normalized = await api("/normalize", request);
+      if (requestHasKeyMarkers(request) !== requestHasKeyMarkers(normalized))
+        throw new Error("Normalization did not preserve the key changes.");
+      state.normalized = validateImported(normalized, Object.fromEntries(request.voices.map(v => [v.name, v.name])));
       $("normalize-text").textContent = formatEvents(state.normalized);
       $("normalize-result").hidden = false;
       status("editor-status", "Explicit events are ready for review.");
@@ -1001,7 +1024,7 @@
   $("ai-consent").addEventListener("change", updateControls);
   $("ai-confirm").addEventListener("change", updateControls);
   $("recognize-image").addEventListener("click", async () => {
-    if (state.busy || hasPartialMeasures() || !$("ai-consent").checked) return;
+    if (state.busy || hasPartialMeasures() || hasKeyMarkers() || !$("ai-consent").checked) return;
     resetAI();
     try {
       const file = state.imageFile;
@@ -1074,11 +1097,11 @@
     if (state.busy || !candidate) return;
     try {
       const request = buildRequest();
-      if (request.rhythm_format !== "explicit" || request.pickup_duration || request.closing_duration ||
+      if (request.rhythm_format !== "explicit" || request.pickup_duration || request.closing_duration || requestHasKeyMarkers(request) || requestHasKeyMarkers(candidate) ||
           request.key_signature !== candidate.key_signature || request.time_signature !== candidate.time_signature ||
           request.voices.length !== candidate.voices.length ||
           request.voices.some(v => !candidate.voices.some(p => p.name === v.name))) {
-        throw new Error("Append requires an explicit full-measure score with matching key, meter and voices.");
+        throw new Error("Append requires an explicit full-measure score with one fixed matching key, meter and voices.");
       }
       if (request.voices[0].measures.length + candidate.voices[0].measures.length > 64) throw new Error("The combined score would exceed 64 measures per voice.");
       setBusy(true);
