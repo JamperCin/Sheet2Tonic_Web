@@ -230,7 +230,7 @@
     }
     $("rhythm-hint").textContent = $("rhythm-format").value === "traditional" ?
       "Use : between beats, | at the midpoint, . for half-beats, spaced commas for subdivisions, R for rests, - for sustain (including at the start of the next measure). Attached commas mark lower octaves. Off-beat sustains crossing the next grid pulse are written as ties; use explicit durations for exact source glyphs." :
-      "Write syllable:duration in quarter lengths, e.g. d:2~ d:2 for one tied note. ~ ties to the next identical pitch in the same voice, even across measures. Use R:1 for a one-quarter rest, or R:5 for a completely silent 5/4 measure. For a new key or meter at a measure boundary, enter @key=G major; and/or @meter=3/4; (in that order) before events in every selected voice. Set the opening key and meter in the selectors. Add @repeat=start; or @repeat=end; after any key/meter declarations in every selected voice. Use @repeat=both; for one repeated bar. For alternate endings use @repeat=end; @ending=1-both; then @ending=2-both; after a common repeated body. For a triplet, enter T3:2 d:1/3 r:1/3 m:1/3 (three equal written values in the time of two).";
+      "Write syllable:duration in quarter lengths, e.g. d:2~ d:2 for one tied note. ~ ties to the next identical pitch in the same voice, even across measures. Use R:1 for a one-quarter rest, or R:5 for a completely silent 5/4 measure. For a new key or meter at a measure boundary, enter @key=G major; and/or @meter=3/4; (in that order) before events in every selected voice. Set the opening key and meter in the selectors. Add @repeat=start; or @repeat=end; after any key/meter declarations in every selected voice. Use @repeat=both; for one repeated bar. For alternate endings use @repeat=end; @ending=1-both; then @ending=2-both; after a common repeated body. For a triplet, enter T3:2 d:1/3 r:1/3 m:1/3 (three equal written values in the time of two). Attach lyrics to notes, e.g. d:1[1|single|Ɔdɔ]. Use ascending stanza numbers 1–8 and explicit extension markers.";
   }
   function resetPreview(message = "") {
     typedPlanner?.invalidate();
@@ -381,7 +381,7 @@
       const corrected = result.corrected;
       validateImported(corrected, Object.fromEntries(context.voice_names.map(name => [name,name])));
       if (corrected.key_signature !== context.key_signature || corrected.time_signature !== context.time_signature ||
-          corrected.pickup_duration || corrected.closing_duration || requestHasContextMarkers(corrected) || requestHasTupletMarkers(corrected) ||
+          corrected.pickup_duration || corrected.closing_duration || requestHasContextMarkers(corrected) || requestHasTupletMarkers(corrected) || requestHasLyricMarkers(corrected) ||
           corrected_voices.some(v => JSON.stringify(v.measures) !== JSON.stringify(corrected.voices.find(p=>p.name===v.name)?.measures)))
         throw new Error("Validated correction does not match your submitted events.");
       const target = context.voice_names.length * context.expected_measures;
@@ -435,18 +435,25 @@
   function requestHasContextMarkers(request) {
     return request.voices.some(voice => voice.measures.some(bar => bar.includes("@")));
   }
+  function stripLyrics(text) { return text.replace(/\[[^\[\]\r\n]*\]/g, ""); }
+  function hasLyricMarkers() {
+    return activeVoices().some(name => /[\[\]]/.test(editors.get(name).input.value));
+  }
+  function requestHasLyricMarkers(request) {
+    return request.voices.some(v => v.measures.some(bar => /[\[\]]/.test(bar)));
+  }
   function hasTupletMarkers() {
-    return activeVoices().some(name => /(?:^|\s)T/.test(editors.get(name).input.value));
+    return activeVoices().some(name => /(?:^|\s)T/.test(stripLyrics(editors.get(name).input.value)));
   }
   function requestHasTupletMarkers(request) {
-    return request.voices.some(v => v.measures.some(bar => /(?:^|\s)T/.test(bar)));
+    return request.voices.some(v => v.measures.some(bar => /(?:^|\s)T/.test(stripLyrics(bar))));
   }
   const tupletRatios = new Set(["T2:3", "T3:2", "T4:3", "T5:4", "T6:4", "T7:4", "T9:8"]);
   function tupletSchedule(request) {
     const result = [];
     for (const voice of [...request.voices].sort((a,b) => a.name.localeCompare(b.name))) {
       for (let barIndex = 0; barIndex < voice.measures.length; barIndex++) {
-        const bar = voice.measures[barIndex];
+        const bar = stripLyrics(voice.measures[barIndex]);
         if (!/(?:^|\s)T/.test(bar)) continue;
         if (request.rhythm_format !== "explicit") throw new Error("Tuplets require explicit durations.");
         const tokens = bar.replace(/^(?:@key=[^;\r\n]{1,16};[ \t]+)?(?:@meter=[^;\r\n]{1,8};[ \t]+)?(?:@repeat=(?:start|end|both);[ \t]+)?(?:@ending=(?:1-(?:start|stop|both)|2-(?:start|stop|both|discontinue|both-discontinue));[ \t]+)?/, "").trim().split(/\s+/);
@@ -470,10 +477,49 @@
     }
     return result;
   }
+  // Compare the exact written note position and annotation, not the sounded note count.
+  function lyricSchedule(request) {
+    const result = [];
+    for (const voice of [...request.voices].sort((a,b) => a.name.localeCompare(b.name))) {
+      for (let barIndex = 0; barIndex < voice.measures.length; barIndex++) {
+        const bar = voice.measures[barIndex];
+        if (!/[\[\]]/.test(bar)) continue;
+        if (request.rhythm_format !== "explicit") throw new Error("Lyrics require explicit durations.");
+        const body = bar.replace(/^(?:@key=[^;\r\n]{1,16};[ \t]+)?(?:@meter=[^;\r\n]{1,8};[ \t]+)?(?:@repeat=(?:start|end|both);[ \t]+)?(?:@ending=(?:1-(?:start|stop|both)|2-(?:start|stop|both|discontinue|both-discontinue));[ \t]+)?/, "").trim();
+        let cursor = 0, position = 0;
+        for (const match of body.matchAll(/[^\s\[\]]+(?:\[[^\[\]\r\n]*\])*/g)) {
+          const gap = body.slice(cursor, match.index);
+          if ((gap && !/^\s+$/.test(gap)) || (cursor && !gap)) throw new Error("Malformed attached lyric bracket.");
+          cursor = match.index + match[0].length;
+          const token = match[0], head = token.split("[", 1)[0];
+          const suffix = token.slice(head.length);
+          if (suffix) {
+            if (!/^[drmfslt][ea]?(?:'{1,3}|,{1,3})?:[0-9]{1,2}(?:\/[0-9]{1,3}|\.[0-9]{1,6})?~?$/.test(head))
+              throw new Error("Lyrics must be attached to pitched explicit events.");
+            let stanza = 0;
+            for (const item of suffix.matchAll(/\[([^\[\]\r\n]*)\]/g)) {
+              const f = item[1].split("|"), n = Number(f[0]);
+              if (![3,4].includes(f.length) || !/^[1-8]$/.test(f[0]) || n <= stanza ||
+                  !["-","single","begin","middle","end"].includes(f[1]) ||
+                  (f.length === 4 && !["start","continue","stop"].includes(f[3])) ||
+                  f[2].trim() !== f[2] || [...f[2]].length > 128 || /[@\p{C}\p{Zl}\p{Zp}]/u.test(f[2]) ||
+                  (["continue","stop"].includes(f[3]) ? f[1] !== "-" || f[2] !== "" : !f[2]))
+                throw new Error("Invalid lyric stanza, syllable or extension.");
+              stanza = n;
+              result.push([voice.name, barIndex, position, item[0]]);
+            }
+          }
+          if (!head.startsWith("T")) position++;
+        }
+        if (body.slice(cursor).trim()) throw new Error("Malformed attached lyric bracket.");
+      }
+    }
+    return result;
+  }
   function contextLabel(request) {
     const has = tag => request.voices.some(v => v.measures.some(bar => bar.includes(tag)));
     return request.key_signature + (has("@key=") ? " + key changes" : "") + " · " +
-      request.time_signature + (has("@meter=") ? " + meter changes" : "") + (requestHasTupletMarkers(request) ? " + tuplets" : "") + (has("@repeat=") ? " + repeats" : "") + (has("@ending=") ? " + endings" : "");
+      request.time_signature + (has("@meter=") ? " + meter changes" : "") + (requestHasTupletMarkers(request) ? " + tuplets" : "") + (has("@repeat=") ? " + repeats" : "") + (has("@ending=") ? " + endings" : "") + (requestHasLyricMarkers(request) ? " + lyrics" : "");
   }
   // Check both kinds of directives independently, including equal-length
   // meter changes such as 3/4 -> 6/8. Never silently drop a change.
@@ -554,14 +600,14 @@
     $("apply-import").disabled = b || !state.importCandidate;
     $("download-staff-pdf").disabled = b || !state.scoreRequest;
     $("download-musicxml").disabled = b || !state.result;
-    $("recognize-image").disabled = b || hasPartialMeasures() || hasContextMarkers() || hasTupletMarkers() || !state.imageFile || !rowsValid || !$("ai-consent").checked;
+    $("recognize-image").disabled = b || hasPartialMeasures() || hasContextMarkers() || hasTupletMarkers() || hasLyricMarkers() || !state.imageFile || !rowsValid || !$("ai-consent").checked;
     $("apply-ai").disabled = b || !state.candidate || !$("ai-confirm").checked;
-    $("append-ai").disabled = b || !state.candidate || !$("ai-confirm").checked || $("rhythm-format").value !== "explicit" || hasPartialMeasures() || hasContextMarkers() || hasTupletMarkers();
+    $("append-ai").disabled = b || !state.candidate || !$("ai-confirm").checked || $("rhythm-format").value !== "explicit" || hasPartialMeasures() || hasContextMarkers() || hasTupletMarkers() || hasLyricMarkers();
     for (const field of $("ai-correction-editors").querySelectorAll("textarea")) field.disabled = b;
     $("ai-correction-confirm").disabled = b || !state.reviewContext;
     $("ai-validate-correction").disabled = b || !state.reviewContext || !$("ai-correction-confirm").checked;
     $("ai-use-correction").disabled = b || !state.correction;
-    $("ai-append-correction").disabled = b || !state.correction || $("rhythm-format").value !== "explicit" || hasPartialMeasures() || hasContextMarkers() || hasTupletMarkers();
+    $("ai-append-correction").disabled = b || !state.correction || $("rhythm-format").value !== "explicit" || hasPartialMeasures() || hasContextMarkers() || hasTupletMarkers() || hasLyricMarkers();
     $("ai-export-review").disabled = b || !state.correction;
     $("prev-page").disabled = b || state.page <= 0;
     $("next-page").disabled = b || !state.result || state.page >= state.result.page_count - 1;
@@ -775,6 +821,7 @@
     }
     contextSchedule(request);
     tupletSchedule(request);
+    lyricSchedule(request);
     return request;
   }
   $("import-file").addEventListener("change", () => {
@@ -877,6 +924,8 @@
         throw new Error("Normalization did not preserve the key, meter, repeat and ending schedule.");
       if (JSON.stringify(tupletSchedule(request)) !== JSON.stringify(tupletSchedule(reviewed)))
         throw new Error("Normalization did not preserve the tuplet grouping.");
+      if (JSON.stringify(lyricSchedule(request)) !== JSON.stringify(lyricSchedule(reviewed)))
+        throw new Error("Normalization did not preserve the lyric alignment.");
       state.normalized = reviewed;
       $("normalize-text").textContent = formatEvents(state.normalized);
       $("normalize-result").hidden = false;
@@ -1115,7 +1164,7 @@
   $("ai-consent").addEventListener("change", updateControls);
   $("ai-confirm").addEventListener("change", updateControls);
   $("recognize-image").addEventListener("click", async () => {
-    if (state.busy || hasPartialMeasures() || hasContextMarkers() || hasTupletMarkers() || !$("ai-consent").checked) return;
+    if (state.busy || hasPartialMeasures() || hasContextMarkers() || hasTupletMarkers() || hasLyricMarkers() || !$("ai-consent").checked) return;
     resetAI();
     try {
       const file = state.imageFile;
@@ -1156,7 +1205,7 @@
             result.candidate.key_signature !== $("key-signature").value ||
             result.candidate.time_signature !== $("time-signature").value ||
             result.candidate.voices.some(v => v.measures.length !== count) ||
-            result.candidate.pickup_duration || result.candidate.closing_duration || requestHasContextMarkers(result.candidate) || requestHasTupletMarkers(result.candidate)) {
+            result.candidate.pickup_duration || result.candidate.closing_duration || requestHasContextMarkers(result.candidate) || requestHasTupletMarkers(result.candidate) || requestHasLyricMarkers(result.candidate)) {
           throw new Error("Recognition candidate does not match the selected score layout.");
         }
         $("ai-draft").textContent += "\n\nCanonical events (tonic octave 4):\n" +
@@ -1188,11 +1237,11 @@
     if (state.busy || !candidate) return;
     try {
       const request = buildRequest();
-      if (request.rhythm_format !== "explicit" || request.pickup_duration || request.closing_duration || requestHasContextMarkers(request) || requestHasContextMarkers(candidate) || requestHasTupletMarkers(request) || requestHasTupletMarkers(candidate) ||
+      if (request.rhythm_format !== "explicit" || request.pickup_duration || request.closing_duration || requestHasContextMarkers(request) || requestHasContextMarkers(candidate) || requestHasTupletMarkers(request) || requestHasLyricMarkers(request) || requestHasTupletMarkers(candidate) || requestHasLyricMarkers(candidate) ||
           request.key_signature !== candidate.key_signature || request.time_signature !== candidate.time_signature ||
           request.voices.length !== candidate.voices.length ||
           request.voices.some(v => !candidate.voices.some(p => p.name === v.name))) {
-        throw new Error("Append requires an explicit full-measure score with one fixed matching key, meter and voices, without tuplets, repeats or endings.");
+        throw new Error("Append requires an explicit full-measure score with one fixed matching key, meter and voices, without tuplets, repeats, endings or attached lyrics.");
       }
       if (request.voices[0].measures.length + candidate.voices[0].measures.length > 64) throw new Error("The combined score would exceed 64 measures per voice.");
       setBusy(true);
@@ -1375,7 +1424,7 @@
         throw new Error("Invalid local review response.");
       const candidate=validateImported(result.candidate,Object.fromEntries(l.voice_names.map(v=>[v,v])));
       if(candidate.key_signature!==l.key_signature||candidate.time_signature!==l.time_signature||
-         candidate.pickup_duration!=null||candidate.closing_duration!=null||requestHasContextMarkers(candidate)||requestHasTupletMarkers(candidate)||
+         candidate.pickup_duration!=null||candidate.closing_duration!=null||requestHasContextMarkers(candidate)||requestHasTupletMarkers(candidate) || requestHasLyricMarkers(candidate)||
          candidate.voices.some(v=>v.measures.length!==l.expected_measures))throw new Error("Validated layout does not match the packet.");
       localReview.candidate=candidate;
       $("local-review-events").textContent=candidate.voices.map(v=>cap(v.name)+":\n"+v.measures.join("\n")).join("\n\n");

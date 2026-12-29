@@ -361,6 +361,45 @@ def main():
         expect(page.locator("#voice-soprano")).to_have_value(soprano)
         expect(page.locator("#voice-bass")).to_have_value(bass)
         page.locator("#exact-import summary").click()
+        # Multi-stanza Unicode lyrics attach to the written event, even in a tuplet.
+        soprano="T3:2 d:1/3[1|single|Ɔdɔ|start][2|single|Test T] r:1/3[1|-||continue] m:1/3[1|-||stop] R:1"
+        bass="R:2"
+        page.locator("#voice-soprano").fill(soprano)
+        page.locator("#voice-bass").fill(bass)
+        def drop_lyrics(route):
+            response=route.fetch()
+            data=response.json()
+            for voice in data["voices"]:
+                voice["measures"]=[re.sub(r"\[[^\]]*\]","",bar) for bar in voice["measures"]]
+            route.fulfill(response=response,json=data)
+        page.route("**/tonic-to-sheet/normalize",drop_lyrics)
+        page.locator("#normalize-score").click()
+        expect(page.locator("#editor-status")).to_contain_text("did not preserve the lyric alignment")
+        expect(page.locator("#normalize-result")).to_be_hidden()
+        page.unroute("**/tonic-to-sheet/normalize",drop_lyrics)
+        page.locator("#normalize-score").click()
+        expect(page.locator("#normalize-text")).to_contain_text(soprano)
+        page.locator("#apply-normalized").click()
+        page.locator("#render-score").click()
+        expect(page.locator("#score-page")).to_be_visible(timeout=45000)
+        expect(page.locator("#preview-meta")).to_contain_text("+ lyrics")
+        with page.expect_download() as ld:
+            page.locator("#download-musicxml").click()
+        lyric_xml=Path(ld.value.path()).read_bytes()
+        assert ET.fromstring(lyric_xml).find("part/measure/note/lyric/text").text=="Ɔdɔ"
+        with page.expect_download(timeout=45000) as lp:
+            page.locator("#download-staff-pdf").click()
+        assert Path(lp.value.path()).read_bytes().startswith(b"%PDF")
+        page.locator("#exact-import summary").click()
+        page.locator("#import-file").set_input_files({"name":"lyrics.musicxml","mimeType":"application/xml","buffer":lyric_xml})
+        page.locator("#inspect-parts").click()
+        expect(page.locator("#import-parts select")).to_have_count(2,timeout=45000)
+        page.locator("#convert-import").click()
+        expect(page.locator("#import-meta")).to_contain_text("+ lyrics")
+        page.locator("#apply-import").click()
+        expect(page.locator("#voice-soprano")).to_have_value(soprano)
+        expect(page.locator("#voice-bass")).to_have_value(bass)
+        page.locator("#exact-import summary").click()
         page.locator("#load-example").click()
         expect(page.locator("#voice-bass")).to_be_visible()
         page.locator("#normalize-score").click()
@@ -854,7 +893,7 @@ def main():
         if os.getenv("SMOKE_MOBILE_SCREENSHOT"):
             page.screenshot(path=os.environ["SMOKE_MOBILE_SCREENSHOT"], full_page=True)
         browser.close()
-    print("Reverse workspace smoke test passed: editing, normalization, engraving, downloads, exact separate/shared-staff MusicXML import and tied-note, pickup, mixed-meter, tuplet, repeat and ending round trips, rejection, PDF page/region preparation and advisory ruled and connected-frame suggestions, positioned digit mapping, simulated AI review/append and mobile zoom.")
+    print("Reverse workspace smoke test passed: editing, normalization, engraving, downloads, exact separate/shared-staff MusicXML import and tied-note, pickup, mixed-meter, tuplet, repeat, ending and lyric round trips, rejection, PDF page/region preparation and advisory ruled and connected-frame suggestions, positioned digit mapping, simulated AI review/append and mobile zoom.")
 
 
 if __name__ == "__main__":

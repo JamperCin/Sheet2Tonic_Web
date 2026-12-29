@@ -77,7 +77,7 @@ The strict interchange subset supports up to four independently timed vocal line
 including two voices per staff with explicit MusicXML voice/staff identities. Each
 line must have complete aligned measures, explicit aligned key and meter schedules and supported
 durations. Same-pitch start/stop ties are preserved. Re-engraving uses separate
-vocal staves. MXL, ambiguous chord notation, lyrics, complex jumps and unsupported tuplet structures
+vocal staves. MXL, ambiguous chord notation, complex lyric elisions, complex jumps and unsupported tuplet structures
 remain unsupported. The original display/OMR converter is unchanged.
 
 ### Opening pickups
@@ -258,3 +258,16 @@ Written measure count remains unchanged. The normalization contract
 checks both bracket endpoints including stop versus discontinue.
 No third/compound endings, jumps, nested repeats or signature changes
 within the first ending. Optical recognition and append remain fixed-context.
+
+
+### Explicit note-attached lyrics
+
+Attach a numbered stanza directly to a pitched event, for example
+`d:1[1|single|Ɔdɔ][2|single|Aseda]`. Stanzas 1–8 are ordered;
+syllabic labels are `single`, `begin`, `middle`, `end`, or `-`
+(absent). Explicit extensions use `[1|single|Ɔdɔ|start]`,
+`[1|-||continue]` and `[1|-||stop]` on consecutive notes.
+Use structured MusicXML or explicit editor notation only. Lyrics survive
+normalization, exact import and export, including tuplets and ties.
+Unsupported lyric forms fail explicitly. Image recognition/correction
+and page append remain lyric-free.
