@@ -9,6 +9,7 @@
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
   const state = {busy: false, result: null, scoreRequest: null, normalized: null, candidate: null, reviewContext: null, correction: null,
     page: 0, pageUrl: null, imageUrl: null, imageFile: null, preparedRegion: false, rowCandidates: [], preparedHeight: 0, pdfFile: null, pdfCount: 0, guideUrl: null, suggestions: [], importText: null, importParts: [], importCandidate: null};
+  let typedPlanner, xmlPlanner, scanPlanner;
   const localReview = {packet:null, rows:[], candidate:null};
   const major = ["C","G","D","A","E","B","F#","C#","F","Bb","Eb","Ab","Db","Gb","Cb"];
   const minor = ["A","E","B","F#","C#","G#","D#","A#","D","G","C","F","Bb","Eb","Ab"];
@@ -232,6 +233,7 @@
       "Write syllable:duration in quarter lengths, e.g. d:2~ d:2 for one tied note. ~ ties to the next identical pitch in the same voice, even across measures. Use R:1 for a rest.";
   }
   function resetPreview(message = "") {
+    typedPlanner?.invalidate();
     if (state.pageUrl) URL.revokeObjectURL(state.pageUrl);
     state.pageUrl = null;
     state.result = state.scoreRequest = state.normalized = null;
@@ -458,6 +460,7 @@
     $("prev-page").disabled = b || state.page <= 0;
     $("next-page").disabled = b || !state.result || state.page >= state.result.page_count - 1;
     updateLocalControls();
+    typedPlanner?.sync(); xmlPlanner?.sync(); scanPlanner?.sync();
     $("reverse-form").setAttribute("aria-busy", String(b));
   }
   function setBusy(value) {
@@ -627,6 +630,7 @@
     $("import-meta").textContent = "";
   }
   function clearImportParts() {
+    xmlPlanner?.invalidate();
     state.importText = null; state.importParts = [];
     clearImportReview();
     $("import-parts").replaceChildren();
@@ -695,7 +699,7 @@
         for (const voice of voices) select.add(new Option(cap(voice), voice));
         select.value = part.suggested_voice || "";
         select.addEventListener("change", () => {
-          clearImportReview(); status("import-status", importMapping() ? "Ready to validate." : "Choose a unique role for every vocal line.");
+          clearImportReview(); xmlPlanner?.invalidate(); status("import-status", importMapping() ? "Ready to validate." : "Choose a unique role for every vocal line.");
           updateControls();
         });
         label.append(select); $("import-parts").append(label);
@@ -827,6 +831,7 @@
     };
   }
   $("ai-file").addEventListener("change", () => {
+    scanPlanner?.invalidate();
     clearSourceImage();
     state.pdfFile = null; state.pdfCount = 0; clearGuide(); resetRegion();
     $("ai-pdf-controls").hidden = true; $("ai-pdf-meta").textContent = "";
@@ -1274,5 +1279,15 @@
     updateControls();
   });
 
+  const planner=Sheet2TonicPlanner;
+  typedPlanner=planner.mount($("typed-plan"),$("typed-plan-status"),{
+    eligible:()=>true,busy:()=>state.busy,buildSource:()=>({kind:"tonic_text",notation:buildRequest()})});
+  xmlPlanner=planner.mount($("xml-plan"),$("xml-plan-status"),{
+    eligible:()=>Boolean($("import-file").files[0] && /\.(xml|musicxml)$/i.test($("import-file").files[0].name) &&
+      planner.fileSupported($("import-file").files[0]) && (!state.importParts.length || importMapping())),
+    busy:()=>state.busy,buildSource:()=>planner.staffFileSource($("import-file").files[0],importMapping()||{})});
+  scanPlanner=planner.mount($("scan-plan"),$("scan-plan-status"),{
+    eligible:()=>Boolean(state.pdfFile||state.imageFile),busy:()=>state.busy,
+    buildSource:()=>({kind:"tonic_scan",format:state.pdfFile?"pdf":state.imageFile.type==="image/png"?"png":"jpeg"})});
   updateVoices(); updateControls();
 })();

@@ -83,6 +83,9 @@
           <input type="checkbox" id="automatic-lyrics">
           Check uncertain scanned lyrics automatically. Allow one billed OpenAI request for one cropped lyric band and note positions. Fill blank syllables only if local OCR agrees.
         </label>
+        <p class="field-hint">Optional planning uses the Sheet2Tonic backend, not OpenAI. For scans, only the file type is sent; for supported MusicXML, the XML is checked on the backend.</p>
+        <button id="staff-plan" type="button" class="btn btn-secondary" hidden>Check conversion plan (local)</button>
+        <p id="staff-plan-status" class="field-hint" role="status" aria-live="polite"></p>
         <button id="convert-btn" type="submit" class="btn btn-primary">Convert to tonic →</button>
         <button type="button" id="skip-review" class="btn btn-ghost" hidden>Use local draft now · a sent request may still be billed</button>
         </div>
@@ -356,7 +359,8 @@
   <script src="/assets/api-access.js?v=1" defer></script>
   <script src="/assets/job-status.js?v=3" defer></script>
   <script src="/assets/automatic-review.js" defer></script>
-  <script src="/assets/app.js?v=11" defer></script>
+  <script src="/assets/conversion-agent.js?v=1" defer></script>
+  <script src="/assets/app.js?v=12" defer></script>
   <script src="/assets/lyric-review.js" defer></script>
 </body>
 </html>

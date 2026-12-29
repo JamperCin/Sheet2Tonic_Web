@@ -790,7 +790,13 @@ const autoLyrics=document.getElementById("automatic-lyrics");
 const autoStatus=document.getElementById("automatic-status");
 const skipReview=document.getElementById("skip-review");
 const localReview=["127.0.0.1","localhost"].includes(new URL(API_BASE).hostname);
+const staffPlanner=Sheet2TonicPlanner.mount(document.getElementById("staff-plan"),document.getElementById("staff-plan-status"),{
+  eligible:()=>Boolean(Sheet2TonicPlanner.fileSupported(fileInput.files[0])),
+  busy:()=>convertBtn.disabled,
+  buildSource:()=>Sheet2TonicPlanner.staffFileSource(fileInput.files[0])
+});
 function setSelectedFile(file) {
+  staffPlanner.invalidate();
   autoLyrics.checked=false;
   document.getElementById("allow-ai").checked=false;
   document.getElementById("automatic-option").hidden=!localReview||!file||!isPdfFile(file.name);
@@ -1149,6 +1155,7 @@ form.addEventListener("submit", async (event) => {
   activeJobId = null;
   resetConversionArtifacts();
   dropzone.disabled = targetKeyInput.disabled = convertBtn.disabled = true;
+  staffPlanner.sync();
   showProgressPanel();
   resetProgressState();
 
@@ -1247,6 +1254,7 @@ form.addEventListener("submit", async (event) => {
     ai.disabled = false;
     progressPanel.classList.add("hidden");
     dropzone.disabled = targetKeyInput.disabled = convertBtn.disabled = false;
+    staffPlanner.sync();
   }
 });
 

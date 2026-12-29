@@ -32,6 +32,8 @@
           <label class="reverse-field">Staff notation file
             <input id="import-file" class="text-input" type="file" accept=".musicxml,.xml,application/vnd.recordare.musicxml+xml,application/xml,text/xml">
           </label>
+          <button id="xml-plan" type="button" class="btn btn-secondary" hidden>Check MusicXML plan (local)</button>
+          <p id="xml-plan-status" class="reverse-status" role="status"></p>
           <button id="inspect-parts" type="button" class="btn btn-secondary" disabled>Inspect parts</button>
           <div id="import-mapping" hidden>
             <h3>Assign vocal lines</h3>
@@ -104,6 +106,9 @@
             <button id="render-score" class="btn btn-primary" type="submit">Engrave staff score</button>
             <button id="normalize-score" class="btn btn-secondary" type="button">Review explicit events</button>
           </div>
+          <p class="reverse-hint">Planning checks the entered notation on the Sheet2Tonic backend, without OpenAI or engraving.</p>
+          <button id="typed-plan" type="button" class="btn btn-secondary">Check notation plan (local)</button>
+          <p id="typed-plan-status" class="reverse-status" role="status"></p>
         </form>
         <div id="normalize-result" hidden class="reverse-normalized">
           <h3>Validated events</h3>
@@ -140,6 +145,9 @@
           <label class="reverse-field">Source PDF or image
             <input id="ai-file" class="text-input" type="file" accept="application/pdf,.pdf,image/png,image/jpeg">
           </label>
+          <p class="reverse-hint">The optional source plan sends only the file type, not its contents.</p>
+          <button id="scan-plan" type="button" class="btn btn-secondary" hidden>Check source plan (local)</button>
+          <p id="scan-plan-status" class="reverse-status" role="status"></p>
           <div id="ai-pdf-controls" hidden>
             <label class="reverse-field">PDF page
               <input id="ai-pdf-page" type="number" class="text-input" min="1" max="64" value="1">
@@ -277,6 +285,7 @@
   </main>
   <script src="/config.js" defer></script>
   <script src="/assets/api-access.js?v=1" defer></script>
-  <script src="/assets/tonic-workspace.js?v=7" defer></script>
+  <script src="/assets/conversion-agent.js?v=1" defer></script>
+  <script src="/assets/tonic-workspace.js?v=8" defer></script>
 </body>
 </html>

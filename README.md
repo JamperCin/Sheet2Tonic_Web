@@ -180,3 +180,18 @@ Run tests/local_review_smoke.py with LOCAL_REVIEW_FIXTURE set to a generated
 private diagnostic review packet containing a single isolated R character,
 one soprano measure in C major 1/4, using the matching local research backend
 started with ENABLE_LOCAL_TONIC_REVIEW=1. No provider is called.
+
+### Conversion planning (Phase 28N)
+
+The optional local planner is available in the staff upload, typed tonic editor,
+exact MusicXML import and tonic PDF/image review. It calls the matching backend
+`POST /api/v1/conversion-agent/plan` through the existing account access
+transport with `allow_openai: false`. For scans, only source type is sent;
+supported uncompressed XML and typed notation are checked on the backend.
+Compressed MXL and oversized XML retain their existing conversion workflows
+without this planning control. Recommendations are advisory and never start a
+job, request paid recognition, change the editor or export a file. Input
+changes invalidate old plans and cancel in-flight requests; an unavailable or
+incompatible response leaves ordinary conversion controls available.
+Run `node --test tests/*.test.cjs` and, with the matching local backend and
+local build running, `python tests/conversion_agent_smoke.py`.
