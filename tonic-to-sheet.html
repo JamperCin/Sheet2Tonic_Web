@@ -28,7 +28,7 @@
         <h2 id="editor-title">Score editor</h2>
         <details class="reverse-ai reverse-import" id="exact-import">
           <summary>Import MusicXML (exact tonic events)</summary>
-          <p class="reverse-hint">Use one UTF-8 .musicxml or .xml file up to 2 MiB with up to four explicit vocal lines. Two voices may share each staff. Simple ties, measure-boundary key and time signature changes, opening pickups and complementary shortened closing measures are preserved. Chords without distinct voice lines, lyrics, repeats and tuplets are not supported. Re-engraving uses separate vocal staves. The score is sent to the Sheet2Tonic backend, not OpenAI.</p>
+          <p class="reverse-hint">Use one UTF-8 .musicxml or .xml file up to 2 MiB with up to four explicit vocal lines. Two voices may share each staff. Simple ties, measure-boundary key and time signature changes, opening pickups and complementary shortened closing measures are preserved. Single, complete equal-value tuplet groups are preserved. Chords without distinct voice lines, lyrics, repeats and nested or mixed-value tuplets are not supported. Re-engraving uses separate vocal staves. The score is sent to the Sheet2Tonic backend, not OpenAI.</p>
           <label class="reverse-field">Staff notation file
             <input id="import-file" class="text-input" type="file" accept=".musicxml,.xml,application/vnd.recordare.musicxml+xml,application/xml,text/xml">
           </label>
@@ -187,7 +187,7 @@
           </section>
           <details>
             <summary>Recognition source conventions (optional)</summary>
-            <p class="reverse-hint">These settings apply only to the source being recognized, not the existing explicit editor. Recognition and page append require one fixed key and meter. Use the explicit editor or MusicXML import for changes.</p>
+            <p class="reverse-hint">These settings apply only to the source being recognized, not the existing explicit editor. Recognition and page append require one fixed key and meter without tuplets. Use the explicit editor or MusicXML import for changes.</p>
             <div id="ai-source-octaves" class="reverse-settings"></div>
             <details><summary>Positioned octave digits</summary>
               <p class="reverse-hint">Map only digits whose octave offset has been verified against the source. Unknown marks will be rejected.</p>

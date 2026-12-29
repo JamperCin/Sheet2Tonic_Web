@@ -77,7 +77,7 @@ The strict interchange subset supports up to four independently timed vocal line
 including two voices per staff with explicit MusicXML voice/staff identities. Each
 line must have complete aligned measures, explicit aligned key and meter schedules and supported
 durations. Same-pitch start/stop ties are preserved. Re-engraving uses separate
-vocal staves. MXL, ambiguous chord notation, lyrics, repeats and tuplets
+vocal staves. MXL, ambiguous chord notation, lyrics, repeats and unsupported tuplet structures
 remain unsupported. The original display/OMR converter is unchanged.
 
 ### Opening pickups
@@ -213,7 +213,7 @@ measure with `@key=G major; ` (followed by its explicit notes or rests).
 All voices must agree at each change; the new key carries forward.
 The matching research backend validates the pitches and tied notes,
 and exact MusicXML import/export and PDF preserve the changes. Image
-recognition and review append require a fixed key and meter. Traditional
+recognition and review append require a fixed key and meter without tuplets. Traditional
 source modulation remains unsupported.
 
 ### Explicit time signature changes
@@ -224,3 +224,13 @@ is validated against its local meter. Equal-duration changes (3/4 to
 6/8) remain distinct and are preserved in MusicXML and PDF. The
 normalization review verifies the complete key/meter schedule. A pickup
 and complementary shortened closing bar must share the same meter.
+
+### Explicit tuplet groups
+
+Use `T3:2 d:1/3 r:1/3 m:1/3` for a triplet of three written eighth
+notes. The ratios 2:3, 3:2, 4:3, 5:4, 6:4, 7:4, 9:8 are supported
+for complete equal-written-value groups in one bar and voice. Exact
+MusicXML import/export and staff PDF preserve the group. The editor
+compares group locations and ratios in normalized responses. Nested,
+mixed-value and cross-measure groups remain unsupported. Image
+recognition, correction and automatic append remain tuplet-free.

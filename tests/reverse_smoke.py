@@ -233,6 +233,49 @@ def main():
         expect(page.locator("#voice-soprano")).to_have_value(soprano)
         expect(page.locator("#voice-bass")).to_have_value(bass)
         page.locator("#exact-import summary").click()
+        # Tuplet grouping can be lost even when all durations remain valid.
+        page.locator("#key-signature").select_option("C major")
+        page.locator("#time-signature").select_option("3/8")
+        soprano = "T2:3 d:3/4 d:3/4\nT3:2 d:1/3 R:1/3 m:1/3 R:1/2"
+        bass = "R:3/2\nR:3/2"
+        page.locator("#voice-soprano").fill(soprano)
+        page.locator("#voice-bass").fill(bass)
+        def drop_tuplet(route):
+            response = route.fetch()
+            data = response.json()
+            data["voices"][0]["measures"][0] = "d:3/4 d:3/4"
+            route.fulfill(response=response,json=data)
+        page.route("**/tonic-to-sheet/normalize",drop_tuplet)
+        page.locator("#normalize-score").click()
+        expect(page.locator("#editor-status")).to_contain_text("did not preserve the tuplet grouping")
+        expect(page.locator("#normalize-result")).to_be_hidden()
+        page.unroute("**/tonic-to-sheet/normalize",drop_tuplet)
+        page.locator("#normalize-score").click()
+        expect(page.locator("#normalize-text")).to_contain_text("T3:2 d:1/3 R:1/3 m:1/3")
+        page.locator("#apply-normalized").click()
+        page.locator("#render-score").click()
+        expect(page.locator("#score-page")).to_be_visible(timeout=45000)
+        expect(page.locator("#preview-meta")).to_contain_text("+ tuplets")
+        with page.expect_download() as td:
+            page.locator("#download-musicxml").click()
+        tuplet_xml=Path(td.value.path()).read_bytes()
+        root=ET.fromstring(tuplet_xml)
+        assert [n.findtext("actual-notes") for n in root.findall("part/measure/note/time-modification")] == ["2","2","3","3","3"]
+        assert [n.get("type") for n in root.findall("part/measure/note/notations/tuplet")] == ["start","stop","start","stop"]
+        with page.expect_download(timeout=45000) as tp:
+            page.locator("#download-staff-pdf").click()
+        assert Path(tp.value.path()).read_bytes().startswith(b"%PDF")
+        page.locator("#exact-import summary").click()
+        page.locator("#import-file").set_input_files({"name":"tuplets.musicxml","mimeType":"application/xml","buffer":tuplet_xml})
+        page.locator("#inspect-parts").click()
+        expect(page.locator("#import-parts select")).to_have_count(2,timeout=45000)
+        page.locator("#convert-import").click()
+        expect(page.locator("#import-meta")).to_contain_text("+ tuplets")
+        expect(page.locator("#import-events")).to_contain_text("T2:3 d:3/4 d:3/4")
+        page.locator("#apply-import").click()
+        expect(page.locator("#voice-soprano")).to_have_value(soprano)
+        expect(page.locator("#voice-bass")).to_have_value(bass)
+        page.locator("#exact-import summary").click()
         page.locator("#load-example").click()
         expect(page.locator("#voice-bass")).to_be_visible()
         page.locator("#normalize-score").click()

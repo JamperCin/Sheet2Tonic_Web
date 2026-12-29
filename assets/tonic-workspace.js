@@ -230,7 +230,7 @@
     }
     $("rhythm-hint").textContent = $("rhythm-format").value === "traditional" ?
       "Use : between beats, | at the midpoint, . for half-beats, spaced commas for subdivisions, R for rests, - for sustain (including at the start of the next measure). Attached commas mark lower octaves. Off-beat sustains crossing the next grid pulse are written as ties; use explicit durations for exact source glyphs." :
-      "Write syllable:duration in quarter lengths, e.g. d:2~ d:2 for one tied note. ~ ties to the next identical pitch in the same voice, even across measures. Use R:1 for a one-quarter rest, or R:5 for a completely silent 5/4 measure. For a new key or meter at a measure boundary, enter @key=G major; and/or @meter=3/4; (in that order) before events in every selected voice. Set the opening key and meter in the selectors.";
+      "Write syllable:duration in quarter lengths, e.g. d:2~ d:2 for one tied note. ~ ties to the next identical pitch in the same voice, even across measures. Use R:1 for a one-quarter rest, or R:5 for a completely silent 5/4 measure. For a new key or meter at a measure boundary, enter @key=G major; and/or @meter=3/4; (in that order) before events in every selected voice. Set the opening key and meter in the selectors. For a triplet, enter T3:2 d:1/3 r:1/3 m:1/3 (three equal written values in the time of two).";
   }
   function resetPreview(message = "") {
     typedPlanner?.invalidate();
@@ -381,7 +381,7 @@
       const corrected = result.corrected;
       validateImported(corrected, Object.fromEntries(context.voice_names.map(name => [name,name])));
       if (corrected.key_signature !== context.key_signature || corrected.time_signature !== context.time_signature ||
-          corrected.pickup_duration || corrected.closing_duration ||
+          corrected.pickup_duration || corrected.closing_duration || requestHasContextMarkers(corrected) || requestHasTupletMarkers(corrected) ||
           corrected_voices.some(v => JSON.stringify(v.measures) !== JSON.stringify(corrected.voices.find(p=>p.name===v.name)?.measures)))
         throw new Error("Validated correction does not match your submitted events.");
       const target = context.voice_names.length * context.expected_measures;
@@ -435,10 +435,45 @@
   function requestHasContextMarkers(request) {
     return request.voices.some(voice => voice.measures.some(bar => bar.includes("@")));
   }
+  function hasTupletMarkers() {
+    return activeVoices().some(name => /(?:^|\s)T/.test(editors.get(name).input.value));
+  }
+  function requestHasTupletMarkers(request) {
+    return request.voices.some(v => v.measures.some(bar => /(?:^|\s)T/.test(bar)));
+  }
+  const tupletRatios = new Set(["T2:3", "T3:2", "T4:3", "T5:4", "T6:4", "T7:4", "T9:8"]);
+  function tupletSchedule(request) {
+    const result = [];
+    for (const voice of [...request.voices].sort((a,b) => a.name.localeCompare(b.name))) {
+      for (let barIndex = 0; barIndex < voice.measures.length; barIndex++) {
+        const bar = voice.measures[barIndex];
+        if (!/(?:^|\s)T/.test(bar)) continue;
+        if (request.rhythm_format !== "explicit") throw new Error("Tuplets require explicit durations.");
+        const tokens = bar.replace(/^(?:@key=[^;\r\n]{1,16};[ \t]+)?(?:@meter=[^;\r\n]{1,8};[ \t]+)?/, "").trim().split(/\s+/);
+        let remaining = 0, index = 0;
+        for (const token of tokens) {
+          if (token.startsWith("T")) {
+            if (remaining || !tupletRatios.has(token)) throw new Error("Invalid or nested tuplet group.");
+            remaining = Number(token[1]);
+            result.push([voice.name, barIndex, index, token]);
+          } else {
+            if (remaining) {
+              if (!/^(?:R|[drmfslt][ea]?(?:'{1,3}|,{1,3})?):[0-9]{1,2}(?:\/[0-9]{1,3}|\.[0-9]{1,6})?~?$/.test(token))
+                throw new Error("Tuplet requires explicit note or rest events.");
+              remaining--;
+            }
+            index++;
+          }
+        }
+        if (remaining) throw new Error("Incomplete tuplet group.");
+      }
+    }
+    return result;
+  }
   function contextLabel(request) {
     const has = tag => request.voices.some(v => v.measures.some(bar => bar.includes(tag)));
     return request.key_signature + (has("@key=") ? " + key changes" : "") + " · " +
-      request.time_signature + (has("@meter=") ? " + meter changes" : "");
+      request.time_signature + (has("@meter=") ? " + meter changes" : "") + (requestHasTupletMarkers(request) ? " + tuplets" : "");
   }
   // Check both kinds of directives independently, including equal-length
   // meter changes such as 3/4 -> 6/8. Never silently drop a change.
@@ -486,14 +521,14 @@
     $("apply-import").disabled = b || !state.importCandidate;
     $("download-staff-pdf").disabled = b || !state.scoreRequest;
     $("download-musicxml").disabled = b || !state.result;
-    $("recognize-image").disabled = b || hasPartialMeasures() || hasContextMarkers() || !state.imageFile || !rowsValid || !$("ai-consent").checked;
+    $("recognize-image").disabled = b || hasPartialMeasures() || hasContextMarkers() || hasTupletMarkers() || !state.imageFile || !rowsValid || !$("ai-consent").checked;
     $("apply-ai").disabled = b || !state.candidate || !$("ai-confirm").checked;
-    $("append-ai").disabled = b || !state.candidate || !$("ai-confirm").checked || $("rhythm-format").value !== "explicit" || hasPartialMeasures() || hasContextMarkers();
+    $("append-ai").disabled = b || !state.candidate || !$("ai-confirm").checked || $("rhythm-format").value !== "explicit" || hasPartialMeasures() || hasContextMarkers() || hasTupletMarkers();
     for (const field of $("ai-correction-editors").querySelectorAll("textarea")) field.disabled = b;
     $("ai-correction-confirm").disabled = b || !state.reviewContext;
     $("ai-validate-correction").disabled = b || !state.reviewContext || !$("ai-correction-confirm").checked;
     $("ai-use-correction").disabled = b || !state.correction;
-    $("ai-append-correction").disabled = b || !state.correction || $("rhythm-format").value !== "explicit" || hasPartialMeasures() || hasContextMarkers();
+    $("ai-append-correction").disabled = b || !state.correction || $("rhythm-format").value !== "explicit" || hasPartialMeasures() || hasContextMarkers() || hasTupletMarkers();
     $("ai-export-review").disabled = b || !state.correction;
     $("prev-page").disabled = b || state.page <= 0;
     $("next-page").disabled = b || !state.result || state.page >= state.result.page_count - 1;
@@ -706,6 +741,7 @@
       throw new Error("Backend returned invalid imported events.");
     }
     contextSchedule(request);
+    tupletSchedule(request);
     return request;
   }
   $("import-file").addEventListener("change", () => {
@@ -806,6 +842,8 @@
       const reviewed = validateImported(normalized, Object.fromEntries(request.voices.map(v => [v.name, v.name])));
       if (JSON.stringify(contextSchedule(request)) !== JSON.stringify(contextSchedule(reviewed)))
         throw new Error("Normalization did not preserve the key and meter schedule.");
+      if (JSON.stringify(tupletSchedule(request)) !== JSON.stringify(tupletSchedule(reviewed)))
+        throw new Error("Normalization did not preserve the tuplet grouping.");
       state.normalized = reviewed;
       $("normalize-text").textContent = formatEvents(state.normalized);
       $("normalize-result").hidden = false;
@@ -1044,7 +1082,7 @@
   $("ai-consent").addEventListener("change", updateControls);
   $("ai-confirm").addEventListener("change", updateControls);
   $("recognize-image").addEventListener("click", async () => {
-    if (state.busy || hasPartialMeasures() || hasContextMarkers() || !$("ai-consent").checked) return;
+    if (state.busy || hasPartialMeasures() || hasContextMarkers() || hasTupletMarkers() || !$("ai-consent").checked) return;
     resetAI();
     try {
       const file = state.imageFile;
@@ -1085,7 +1123,7 @@
             result.candidate.key_signature !== $("key-signature").value ||
             result.candidate.time_signature !== $("time-signature").value ||
             result.candidate.voices.some(v => v.measures.length !== count) ||
-            result.candidate.pickup_duration || result.candidate.closing_duration) {
+            result.candidate.pickup_duration || result.candidate.closing_duration || requestHasContextMarkers(result.candidate) || requestHasTupletMarkers(result.candidate)) {
           throw new Error("Recognition candidate does not match the selected score layout.");
         }
         $("ai-draft").textContent += "\n\nCanonical events (tonic octave 4):\n" +
@@ -1117,11 +1155,11 @@
     if (state.busy || !candidate) return;
     try {
       const request = buildRequest();
-      if (request.rhythm_format !== "explicit" || request.pickup_duration || request.closing_duration || requestHasContextMarkers(request) || requestHasContextMarkers(candidate) ||
+      if (request.rhythm_format !== "explicit" || request.pickup_duration || request.closing_duration || requestHasContextMarkers(request) || requestHasContextMarkers(candidate) || requestHasTupletMarkers(request) || requestHasTupletMarkers(candidate) ||
           request.key_signature !== candidate.key_signature || request.time_signature !== candidate.time_signature ||
           request.voices.length !== candidate.voices.length ||
           request.voices.some(v => !candidate.voices.some(p => p.name === v.name))) {
-        throw new Error("Append requires an explicit full-measure score with one fixed matching key, meter and voices.");
+        throw new Error("Append requires an explicit full-measure score with one fixed matching key, meter and voices, without tuplets.");
       }
       if (request.voices[0].measures.length + candidate.voices[0].measures.length > 64) throw new Error("The combined score would exceed 64 measures per voice.");
       setBusy(true);
@@ -1304,7 +1342,7 @@
         throw new Error("Invalid local review response.");
       const candidate=validateImported(result.candidate,Object.fromEntries(l.voice_names.map(v=>[v,v])));
       if(candidate.key_signature!==l.key_signature||candidate.time_signature!==l.time_signature||
-         candidate.pickup_duration!=null||candidate.closing_duration!=null||
+         candidate.pickup_duration!=null||candidate.closing_duration!=null||requestHasContextMarkers(candidate)||requestHasTupletMarkers(candidate)||
          candidate.voices.some(v=>v.measures.length!==l.expected_measures))throw new Error("Validated layout does not match the packet.");
       localReview.candidate=candidate;
       $("local-review-events").textContent=candidate.voices.map(v=>cap(v.name)+":\n"+v.measures.join("\n")).join("\n\n");
