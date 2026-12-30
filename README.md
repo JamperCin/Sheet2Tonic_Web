@@ -321,3 +321,15 @@ complex durations and uncertain or mismatched shapes remain manual.
 Rest anchors remain blocking events and never become lyric slots.
 The user must still review every copied position and separately confirm
 all lyric additions. No full score inference or real-scan accuracy claim.
+
+### Staff rhythm evidence (research v3)
+
+The staff crop review requests v3. Canonical quarter and eighth rests
+join the prior rectangular rest and head candidates. The review shows
+tentative isolated-stem, stemless-head, flag and beam evidence. Clients
+check source identity, candidate bounds, complete expected event types
+and supported rhythm evidence before copying. Flags or beams do not
+establish note length, so those placements, complex rhythms and
+uncertain candidates remain manual. Rest anchors still never become
+lyric slots. User review and confirmation are mandatory; no automatic
+transcription or production accuracy claim.

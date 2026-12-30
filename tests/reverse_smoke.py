@@ -533,6 +533,59 @@ def main():
             expect(page.locator("#lyric-ocr-slots input[data-event='3']")).to_have_count(0)
             expect(page.locator("#voice-soprano")).to_have_value(mixed)
             expect(page.locator("#lyric-ocr-apply")).to_be_disabled()
+            # V3 actual isolated rest glyphs from an original diagnostic rendering.
+            import cairosvg
+            diagnostic="m:1 R:1 R:1/2 m:2 R:1/2"
+            api_origin=page.evaluate("window.SHEET2TONIC_API_ORIGIN")
+            response=page.request.post(api_origin+"/api/v1/tonic-to-sheet/render",data={
+                "key_signature":"C major","time_signature":"5/4",
+                "voices":[{"name":"soprano","measures":["R:5",diagnostic]}]})
+            assert response.ok,response.text()
+            svg=response.json()["pages_svg"][0]
+            root=ET.fromstring(svg)
+            staff=[e for e in root.iter() if e.get("class")=="staff"][1]
+            coords=[list(map(int,re.findall(r"-?\d+",p.get("d")))) for p in list(staff)[:5]]
+            nested=next(e for e in root.iter() if e.get("class")=="definition-scale")
+            scale=2100/int(nested.get("viewBox").split()[2])
+            margin=next(e for e in root.iter() if e.get("class")=="page-margin")
+            ox,oy=map(int,re.findall(r"-?\d+",margin.get("transform")))
+            with Image.open(BytesIO(cairosvg.svg2png(bytestring=svg.encode(),output_width=2100,background_color="white"))) as source:
+                reststaff=source.convert("L").crop((int((coords[0][0]+ox)*scale),
+                    int((coords[0][1]+oy-650)*scale),int((coords[0][2]+ox)*scale),int((coords[-1][1]+oy+650)*scale)))
+            lyric=Image.new("RGB",(reststaff.width,64),"white")
+            ld=ImageDraw.Draw(lyric);ld.text((12,12),"Test",fill="black",font=font)
+            lyricbuf=BytesIO();lyric.save(lyricbuf,format="PNG")
+            restbuf=BytesIO();reststaff.save(restbuf,format="PNG")
+            page.locator("#voice-soprano").fill(diagnostic)
+            page.locator("#lyric-ocr-file").set_input_files({"name":"rest-lyric.png","mimeType":"image/png","buffer":lyricbuf.getvalue()})
+            page.locator("#lyric-ocr-prepare").click()
+            expect(page.locator("#lyric-ocr-result")).to_be_visible(timeout=45000)
+            if not page.locator("#lyric-alignment").evaluate("(e)=>e.open"):
+                page.locator("#lyric-alignment > summary").click()
+            if not page.locator("#lyric-notehead-workspace").evaluate("(e)=>e.open"):
+                page.locator("#lyric-notehead-workspace > summary").click()
+            page.locator("#lyric-staff-file").set_input_files({"name":"rest-staff.png","mimeType":"image/png","buffer":restbuf.getvalue()})
+            page.locator("#lyric-staff-span").check()
+            def tamper_rhythm(route):
+                response=route.fetch();data=response.json()
+                data["candidates"][0]["rhythm_evidence"]="flag_candidate"
+                data["proposals"][0]["rhythm_evidence"]="flag_candidate"
+                route.fulfill(response=response,json=data)
+            page.route("**/lyric-review/noteheads",tamper_rhythm)
+            page.locator("#lyric-staff-detect").click()
+            expect(page.locator("#lyric-staff-status")).to_contain_text("Invalid staff symbol candidate response")
+            expect(page.locator("#lyric-staff-copy")).to_be_disabled()
+            page.unroute("**/lyric-review/noteheads",tamper_rhythm)
+            page.locator("#lyric-staff-detect").click()
+            expect(page.locator("#lyric-staff-status")).to_contain_text("Unreviewed ordered positions",timeout=45000)
+            expect(page.locator("#lyric-staff-candidates")).to_contain_text("quarter rest")
+            expect(page.locator("#lyric-staff-candidates")).to_contain_text("eighth rest")
+            page.locator("#lyric-staff-copy").click()
+            expect(page.locator("#lyric-anchor-fields input[data-anchor='5']")).not_to_have_value("")
+            for blocked in [2,3,5]:
+                expect(page.locator(f"#lyric-ocr-slots input[data-event='{blocked}']")).to_have_count(0)
+            expect(page.locator("#voice-soprano")).to_have_value(diagnostic)
+            expect(page.locator("#lyric-ocr-apply")).to_be_disabled()
             page.locator("#lyric-ocr-workspace > summary").click()
         page.locator("#load-example").click()
         expect(page.locator("#voice-bass")).to_be_visible()
