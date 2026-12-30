@@ -365,3 +365,17 @@ Dependency-free checks: `node --test tests/staff_duration_contract.test.cjs`.
 A focused local browser/API exercise is available via
 `python tests/staff_advanced_duration_smoke.py` (requires Playwright,
 Chromium and configured local English lyric OCR, not engraving or AI).
+
+
+### Extended isolated rest candidates (research v6)
+
+The research client now requests v6. Supported isolated one-, two-,
+three- and four-hook rests and canonical whole/half/quarter rests may
+carry zero, one or two candidate augmentation dots. Check rest kind,
+`rest_shape` evidence, no stem, null note mark count, dot factor and
+the exact canonical rational duration; compare every ordered event and
+the measure total. Uncertain or incompatible evidence leaves positions
+manual, and rests remain blocked as lyric slots. Earlier API versions
+remain available. Complex, multi-measure and overlapping rests, shorter
+than sixty-fourth and unclear glyphs stay manual. This does not claim
+real-corpus accuracy, model training or deployment.

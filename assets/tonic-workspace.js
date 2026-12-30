@@ -984,7 +984,8 @@
     if(!$("lyric-staff-span").checked){clearStaffCandidates();invalidateLyricAlignment();}
     updateLyricControls();
   });
-  const staffKinds=["filled_head","hollow_head","half_rest_block","whole_rest_block","quarter_rest","eighth_rest"];
+  const staffKinds=["filled_head","hollow_head","half_rest_block","whole_rest_block","quarter_rest","eighth_rest","sixteenth_rest","thirty_second_rest","sixty_fourth_rest"];
+  const staffRestBases={whole_rest_block:4,half_rest_block:2,quarter_rest:1,eighth_rest:.5,sixteenth_rest:.25,thirty_second_rest:.125,sixty_fourth_rest:.0625};
   const rhythmEvidence=["rest_shape","stemless_head","isolated_stem","flag_candidate","beam_candidate","uncertain"];
   function staffDuration(event){
     const raw=event.notation?.match(/:(\d+(?:[/.]\d+)?)~?$/)?.[1];
@@ -994,7 +995,7 @@
   }
   function expectedStaffKind(event){
     const duration=staffDuration(event);
-    if(event.reason==="rest")return duration===2?"half_rest_block":duration===4?"whole_rest_block":duration===1?"quarter_rest":duration===.5?"eighth_rest":null;
+    if(event.reason==="rest")return Object.entries(staffRestBases).find(([kind,base])=>[base,base*1.5,base*1.75].includes(duration))?.[0]??null;
     return [2,3,3.5,4,6,7].includes(duration)?"hollow_head":[1,1.5,1.75,.5,.75,.875,.25,.375,.4375,.125,.1875,.21875,.0625,.09375,.109375].includes(duration)?"filled_head":null;
   }
   function validRhythmCandidate(c){
@@ -1013,10 +1014,10 @@
   function validDurationCandidate(c){
     const mark=c.mark_count,dot=c.dot_count,ev=c.rhythm_evidence,kind=c.kind;
     if(!(mark===null||Number.isInteger(mark)&&mark>=0&&mark<=4)||!(dot===null||dot===0||dot===1||dot===2))return false;
-    if(ev==="rest_shape"&&(mark!==null||dot!==0&&dot!==null)||["isolated_stem","stemless_head"].includes(ev)&&mark!==0||
+    if(ev==="rest_shape"&&mark!==null||["isolated_stem","stemless_head"].includes(ev)&&mark!==0||
       ["flag_candidate","beam_candidate"].includes(ev)&&mark!==null&&(mark<1||kind!=="filled_head")||ev==="uncertain"&&mark!==null)return false;
     let base=null;
-    if(ev==="rest_shape"&&dot===0)base=({whole_rest_block:4,half_rest_block:2,quarter_rest:1,eighth_rest:.5})[kind]??null;
+    if(ev==="rest_shape")base=staffRestBases[kind]??null;
     else if(kind==="hollow_head"&&mark===0)base=ev==="stemless_head"?4:ev==="isolated_stem"?2:null;
     else if(kind==="filled_head"){
       if(ev==="isolated_stem"&&mark===0)base=1;
@@ -1039,7 +1040,7 @@
   }
   function validateStaffDurationPacket(d,p,staffDigest,hasTuplets){
     const integer=Number.isInteger, states=["no_clear_staff","no_candidates","ambiguous_candidates","candidates_found"];
-    if(d.version!==5||d.basis!=="unreviewed_staff_advanced_duration_candidates"||d.score_sha256!==p.score_sha256||d.crop_sha256!==p.crop_sha256||d.staff_sha256!==staffDigest||d.voice!==p.voice||d.measure!==p.measure||d.stanza!==p.stanza||d.width!==p.width||
+    if(d.version!==6||d.basis!=="unreviewed_staff_extended_rest_candidates"||d.score_sha256!==p.score_sha256||d.crop_sha256!==p.crop_sha256||d.staff_sha256!==staffDigest||d.voice!==p.voice||d.measure!==p.measure||d.stanza!==p.stanza||d.width!==p.width||
         !integer(d.height)||d.height<60||d.height>800||!states.includes(d.detector_state)||!Number.isFinite(d.skew_degrees)||Math.abs(d.skew_degrees)>2||
         !Array.isArray(d.staff_lines)||![0,5].includes(d.staff_lines.length)||d.staff_lines.some((y,i)=>!integer(y)||y<0||y>=d.height||(i&&y<=d.staff_lines[i-1]))||
         !Array.isArray(d.candidates)||d.candidates.length>64||d.candidates.some((c,i)=>!c||c.candidate!==i+1||!staffKinds.includes(c.kind)||!validRhythmCandidate(c)||!validDurationCandidate(c)||![c.left,c.top,c.right,c.bottom,c.x,c.y].every(integer)||c.left<0||c.top<0||c.right>d.width||c.bottom>d.height||c.left>c.x||c.x>=c.right||c.top>c.y||c.y>=c.bottom||(i&&c.x<d.candidates[i-1].x))||
@@ -1058,7 +1059,7 @@
       setBusy(true);status("lyric-staff-status","Finding staff symbol candidates…");
       const form=new FormData();
       form.append("file",file);form.append("score_json",JSON.stringify(lyricReview.normalized));
-      for(const [k,v] of Object.entries({score_sha256:p.score_sha256,crop_sha256:p.crop_sha256,voice:p.voice,measure:p.measure,stanza:p.stanza,lyric_width:p.width,same_span:"true",candidate_version:"5"}))form.append(k,String(v));
+      for(const [k,v] of Object.entries({score_sha256:p.score_sha256,crop_sha256:p.crop_sha256,voice:p.voice,measure:p.measure,stanza:p.stanza,lyric_width:p.width,same_span:"true",candidate_version:"6"}))form.append(k,String(v));
       const d=await api("/lyric-review/noteheads",form);
       validateStaffDurationPacket(d,p,await hashFile(file),tupletSchedule(lyricReview.normalized).some(t=>t[0]===p.voice&&t[1]===p.measure-1));
       if(stableJSON(buildRequest())!==lyricReview.source)throw new Error("Editor changed. Prepare again.");

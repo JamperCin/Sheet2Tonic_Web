@@ -18,7 +18,30 @@ def image_buffer(im,name):
     return {"name":name,"mimeType":"image/png","buffer":buf.getvalue()}
 
 
+def rest_staff_image():
+    im=Image.new("L",(680,160),255);d=ImageDraw.Draw(im)
+    spacing=20;middle=80
+    for j in range(2,7):d.line((8,j*spacing,672,j*spacing),fill=0,width=2)
+    d.ellipse((53,73,77,87),fill=0);d.line((76,80,76,26),fill=0,width=2)
+    for x,count,dotted in [(170,2,False),(280,2,True),(410,3,False)]:
+        top=middle-(count+1)*spacing/2;bottom=top+(count+1)*spacing
+        sx=lambda y:x+(.8+(count-1)*.25)*spacing-.25*(y-top)
+        d.line((round(sx(top)),round(top),round(sx(bottom)),round(bottom)),fill=0,width=3)
+        for i in range(count):
+            cy=top+(.30+i)*spacing;cx=sx(cy)-.60*spacing;r=.27*spacing
+            d.ellipse((round(cx-r),round(cy-r),round(cx+r),round(cy+r)),fill=0)
+            d.polygon([(round(cx-.12*spacing),round(cy+.18*spacing)),
+                       (round(sx(cy+.22*spacing)),round(cy+.22*spacing)),
+                       (round(sx(cy+.39*spacing)),round(cy+.39*spacing)),
+                       (round(cx+.12*spacing),round(cy+.25*spacing))],fill=0)
+        if dotted:
+            dx=round(sx(top))+10
+            d.ellipse((dx-3,67,dx+3,73),fill=0)
+    return image_buffer(im,"rest-diagnostic.png")
+
+
 def staff_image(mode):
+    if mode=="rests":return rest_staff_image()
     im=Image.new("L",(680,160),255);d=ImageDraw.Draw(im)
     for y in (48,64,80,96,112):
         d.line((12,y,668,y),fill=0,width=2)
@@ -52,7 +75,8 @@ def main():
         ImageDraw.Draw(lyric).text((90,12),"Test   sample",fill=0,font=font)
         for mode,bar,meter,expected_text in [
             ("dots","d:7/4 r:1","11/16","double dotted"),
-            ("mixed","d:1/4 r:1/4 m:1/2","1/4","2 mark(s)")]:
+            ("mixed","d:1/4 r:1/4 m:1/2","1/4","2 mark(s)"),
+            ("rests","d:1 R:1/4 R:3/8 R:1/8","7/16","sixteenth rest")]:
             page.locator("#time-signature").select_option(meter)
             page.locator("#voice-soprano").fill(bar)
             page.locator("#lyric-ocr-file").set_input_files(image_buffer(lyric,"lyric-diagnostic.png"))
@@ -66,8 +90,8 @@ def main():
             # Consistent total, wrong duration at each selected event.
             def tamper(route):
                 response=route.fetch();data=response.json()
-                assert data["version"]==5 and data["proposal_state"]=="review_ordered_candidates",data
-                i,j=0,len(data["candidates"])-1
+                assert data["version"]==6 and data["proposal_state"]=="review_ordered_candidates",data
+                i,j=(1,2) if mode=="rests" else (0,len(data["candidates"])-1)
                 a,b=data["candidates"][i],data["candidates"][j]
                 for key in ("mark_count","dot_count","duration_quarters","rhythm_evidence"):
                     a[key],b[key]=b[key],a[key]
@@ -86,8 +110,11 @@ def main():
             expect(page.locator("#lyric-anchor-fields input[data-anchor='1']")).not_to_have_value("")
             expect(page.locator("#voice-soprano")).to_have_value(bar)
             expect(page.locator("#lyric-ocr-apply")).to_be_disabled()
+            if mode=="rests":
+                for blocked in (2,3,4):
+                    expect(page.locator(f"#lyric-ocr-slots input[data-event='{blocked}']")).to_have_count(0)
         browser.close()
-    print("Advanced rhythm browser smoke passed (double dots, mixed beams, tampered sequence rejection).")
+    print("Advanced rhythm browser smoke passed (double dots, mixed beams, dotted rests, tampered sequence rejection).")
 
 
 if __name__=="__main__":
