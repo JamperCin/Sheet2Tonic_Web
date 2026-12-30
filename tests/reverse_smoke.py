@@ -586,6 +586,59 @@ def main():
                 expect(page.locator(f"#lyric-ocr-slots input[data-event='{blocked}']")).to_have_count(0)
             expect(page.locator("#voice-soprano")).to_have_value(diagnostic)
             expect(page.locator("#lyric-ocr-apply")).to_be_disabled()
+            # Counted flags, a single augmentation dot and equal-total duration tampering.
+            durationbar="m:3/4 f:1/4 R:1"
+            response=page.request.post(api_origin+"/api/v1/tonic-to-sheet/render",data={
+                "key_signature":"C major","time_signature":"2/4",
+                "voices":[{"name":"soprano","measures":["R:2",durationbar]}]})
+            assert response.ok,response.text()
+            svg=response.json()["pages_svg"][0]
+            root=ET.fromstring(svg);staff=[e for e in root.iter() if e.get("class")=="staff"][1]
+            coords=[list(map(int,re.findall(r"-?\d+",p.get("d")))) for p in list(staff)[:5]]
+            nested=next(e for e in root.iter() if e.get("class")=="definition-scale")
+            scale=2100/int(nested.get("viewBox").split()[2])
+            margin=next(e for e in root.iter() if e.get("class")=="page-margin")
+            ox,oy=map(int,re.findall(r"-?\d+",margin.get("transform")))
+            with Image.open(BytesIO(cairosvg.svg2png(bytestring=svg.encode(),output_width=2100,background_color="white"))) as source:
+                durationstaff=source.convert("L").crop((int((coords[0][0]+ox)*scale),
+                    int((coords[0][1]+oy-650)*scale),int((coords[0][2]+ox)*scale),int((coords[-1][1]+oy+650)*scale)))
+            if durationstaff.width<durationstaff.height:
+                padded=Image.new("L",(durationstaff.height,durationstaff.height),255);padded.paste(durationstaff,(0,0));durationstaff=padded
+            lyric=Image.new("RGB",(durationstaff.width,64),"white")
+            ImageDraw.Draw(lyric).text((12,12),"Test",fill="black",font=font)
+            lyricbuf=BytesIO();lyric.save(lyricbuf,format="PNG")
+            durationbuf=BytesIO();durationstaff.save(durationbuf,format="PNG")
+            page.locator("#time-signature").select_option("2/4")
+            page.locator("#voice-soprano").fill(durationbar)
+            page.locator("#voice-bass").fill("R:2")
+            page.locator("#lyric-ocr-file").set_input_files({"name":"duration-lyric.png","mimeType":"image/png","buffer":lyricbuf.getvalue()})
+            page.locator("#lyric-ocr-prepare").click()
+            expect(page.locator("#lyric-ocr-result")).to_be_visible(timeout=45000)
+            if not page.locator("#lyric-alignment").evaluate("(e)=>e.open"):
+                page.locator("#lyric-alignment > summary").click()
+            if not page.locator("#lyric-notehead-workspace").evaluate("(e)=>e.open"):
+                page.locator("#lyric-notehead-workspace > summary").click()
+            page.locator("#lyric-staff-file").set_input_files({"name":"duration-staff.png","mimeType":"image/png","buffer":durationbuf.getvalue()})
+            page.locator("#lyric-staff-span").check()
+            def tamper_duration(route):
+                response=route.fetch();data=response.json()
+                for i,mark,dot,length in [(0,2,0,"1/4"),(1,1,1,"3/4")]:
+                    data["candidates"][i].update(mark_count=mark,dot_count=dot,duration_quarters=length)
+                    data["proposals"][i]["duration_quarters"]=length
+                route.fulfill(response=response,json=data)
+            page.route("**/lyric-review/noteheads",tamper_duration)
+            page.locator("#lyric-staff-detect").click()
+            expect(page.locator("#lyric-staff-status")).to_contain_text("Invalid staff symbol candidate response")
+            expect(page.locator("#lyric-staff-copy")).to_be_disabled()
+            page.unroute("**/lyric-review/noteheads",tamper_duration)
+            page.locator("#lyric-staff-detect").click()
+            expect(page.locator("#lyric-staff-status")).to_contain_text("Unreviewed ordered positions",timeout=45000)
+            expect(page.locator("#lyric-staff-candidates")).to_contain_text("3/4 quarter units")
+            expect(page.locator("#lyric-staff-candidates")).to_contain_text("2 mark(s)")
+            page.locator("#lyric-staff-copy").click()
+            expect(page.locator("#lyric-anchor-fields input[data-anchor='3']")).not_to_have_value("")
+            expect(page.locator("#voice-soprano")).to_have_value(durationbar)
+            expect(page.locator("#lyric-ocr-apply")).to_be_disabled()
             page.locator("#lyric-ocr-workspace > summary").click()
         page.locator("#load-example").click()
         expect(page.locator("#voice-bass")).to_be_visible()

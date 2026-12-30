@@ -333,3 +333,15 @@ establish note length, so those placements, complex rhythms and
 uncertain candidates remain manual. Rest anchors still never become
 lyric slots. User review and confirmation are mandatory; no automatic
 transcription or production accuracy claim.
+
+### Staff duration candidates (research v4)
+
+Staff crop review requests v4. Conservative isolated flag, uniform beam
+and single-dot evidence provides advisory duration fractions. The
+detected measure total is compared to the existing normalized written
+total, and the client verifies each event's exact duration separately.
+Unsupported counts, double dots and complex or unclear notation remain
+manual. Matching totals alone do not enable copying. The reviewer
+still verifies all source positions and only explicitly confirmed
+additive lyrics are applied. No automatic notation conversion or
+real-corpus accuracy claim.
