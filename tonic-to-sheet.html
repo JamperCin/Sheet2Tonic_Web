@@ -118,7 +118,7 @@
         <p id="editor-status" class="reverse-status" role="status" aria-live="polite"></p>
         <details class="reverse-ai" id="lyric-ocr-workspace">
           <summary>Review scanned lyric line (local OCR)</summary>
-          <p class="reverse-hint">Use a tightly cropped lyric-only image for one written measure. Detect separated lyric rows if needed; choose a stanza yourself., after entering or importing explicit notes. OCR runs on the Sheet2Tonic backend only, never OpenAI. Assign recognized text to eligible written notes yourself; OCR confidence does not verify the spelling or alignment.</p>
+          <p class="reverse-hint">Use a tightly cropped lyric-only image for one written measure. Detect separated lyric rows if needed; choose a stanza yourself, after entering or importing explicit notes. OCR runs on the Sheet2Tonic backend only, never OpenAI. Assign recognized text to eligible written notes yourself; OCR confidence does not verify the spelling or alignment.</p>
           <button id="lyric-ocr-check" class="btn btn-secondary" type="button">Check OCR availability</button>
           <label class="reverse-field">OCR language
             <select id="lyric-ocr-language" class="text-input"><option value="">Check availability first</option></select>
@@ -151,7 +151,23 @@
             <p class="reverse-hint">Type only verified text into its correct note below. Leave uncertain or non-sung slots blank. Existing lyrics are not replaced. Use explicit editor notation for extensions.</p>
             <details id="lyric-alignment" hidden>
               <summary>Suggest note alignment from marked positions</summary>
-              <p class="reverse-hint">Use the same full measure width as the source. Enter each written event’s horizontal position (pixels from the left of the crop); include rests, ties and occupied slots. Alternatively click the image left-to-right to fill the next empty position. This is a geometric suggestion, not automatic note detection.</p>
+              <p class="reverse-hint">Use the same full measure width as the source. Enter each written event’s horizontal position (pixels from the left of the crop); include rests, ties and occupied slots. Alternatively click the image left-to-right to fill the next empty position. Use manually marked positions or review optional staff notehead candidates below.</p>
+              <details id="lyric-notehead-workspace">
+                <summary>Find candidate notehead positions</summary>
+                <p class="reverse-hint">Crop one clean staff and one measure, excluding clef, signatures and other voices. Keep exactly the same horizontal span and pixel scale as the lyric crop. Only simple filled heads can receive ordered proposals; rests, hollow heads, tuplets and complex notation need manual positions.</p>
+                <label class="reverse-field">Staff crop (PNG/JPEG, up to 2 MiB)
+                  <input id="lyric-staff-file" class="text-input" type="file" accept="image/png,image/jpeg">
+                </label>
+                <label class="reverse-consent"><input id="lyric-staff-span" type="checkbox"><span>This is the selected voice and measure with the identical horizontal source span and pixel scale.</span></label>
+                <button id="lyric-staff-detect" class="btn btn-secondary" type="button" disabled>Find candidate noteheads</button>
+                <p id="lyric-staff-status" class="reverse-hint" role="status"></p>
+                <div id="lyric-staff-preview" hidden style="position:relative;max-width:100%;width:fit-content;line-height:0">
+                  <img id="lyric-staff-image" alt="Staff crop with candidate bounds" style="display:block;max-width:100%;height:auto;background:white">
+                  <div id="lyric-staff-overlay" style="position:absolute;inset:0;pointer-events:none"></div>
+                </div>
+                <ul id="lyric-staff-candidates"></ul>
+                <button id="lyric-staff-copy" class="btn btn-secondary" type="button" disabled>Copy proposed positions to empty fields</button>
+              </details>
               <div id="lyric-anchor-fields"></div>
               <button id="lyric-align-suggest" class="btn btn-secondary" type="button" disabled>Suggest matches</button>
               <ul id="lyric-align-results" aria-live="polite"></ul>

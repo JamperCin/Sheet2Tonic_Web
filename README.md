@@ -296,3 +296,16 @@ conflicting entries are not copied. Explicitly copy clear matches into
 empty review fields, correct them and confirm before applying. Existing
 single-line/manual review stays available. This does not detect noteheads,
 infer word splitting, or auto-attach lyrics.
+
+### Candidate staff notehead positions (research)
+
+After preparing a lyric row, choose a separate clean single-staff,
+single-measure crop with the same horizontal source span and pixel scale.
+Confirm the source selection, inspect the unreviewed candidate boxes and
+explicitly copy supported complete ordered positions into empty anchor
+fields. No existing position is overwritten. Unsupported event types
+(rests, hollow heads, tuplets or non-supported durations), ambiguous
+shapes and mismatched counts require manual positioning. The local
+backend does not infer pitch, recognize the full score or apply lyrics.
+Verify every position and text assignment before confirming the existing
+additive lyric edit. No accuracy claim for real scans or deployment.

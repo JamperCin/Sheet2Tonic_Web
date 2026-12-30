@@ -10,7 +10,7 @@
   const state = {busy: false, result: null, scoreRequest: null, normalized: null, candidate: null, reviewContext: null, correction: null,
     page: 0, pageUrl: null, imageUrl: null, imageFile: null, preparedRegion: false, rowCandidates: [], preparedHeight: 0, pdfFile: null, pdfCount: 0, guideUrl: null, suggestions: [], importText: null, importParts: [], importCandidate: null};
   let typedPlanner, xmlPlanner, scanPlanner;
-  const lyricReview = {prepared:null, source:null, normalized:null, url:null, rows:null, matches:null};
+  const lyricReview = {prepared:null, source:null, normalized:null, url:null, rows:null, matches:null, staff:null, staffURL:null};
   const localReview = {packet:null, rows:[], candidate:null};
   const major = ["C","G","D","A","E","B","F#","C#","F","Bb","Eb","Ab","Db","Gb","Cb"];
   const minor = ["A","E","B","F#","C#","G#","D#","A#","D","G","C","F","Bb","Eb","Ab"];
@@ -834,6 +834,10 @@
     const anchors=[...$("lyric-anchor-fields").querySelectorAll("input")];
     $("lyric-align-suggest").disabled = b || !lyricReview.prepared || !anchors.length || anchors.some(a=>!a.value.trim() || !a.validity.valid);
     $("lyric-align-copy").disabled = b || !lyricReview.matches?.some(m=>m.state==="suggested");
+    $("lyric-staff-file").disabled=b||!lyricReview.prepared;
+    $("lyric-staff-span").disabled=b||!lyricReview.prepared;
+    $("lyric-staff-detect").disabled=b||!lyricReview.prepared||!$("lyric-staff-file").files.length||!$("lyric-staff-span").checked;
+    $("lyric-staff-copy").disabled=b||!lyricReview.staff?.proposals.length||!$("lyric-staff-span").checked||!anchors.some(a=>!a.value.trim());
     for(const a of anchors)a.disabled=b;
     $("lyric-ocr-apply").disabled = b || !lyricReview.prepared || !$("lyric-ocr-confirm").checked;
     for (const field of $("lyric-ocr-slots").querySelectorAll("input,select")) field.disabled = b;
@@ -841,6 +845,9 @@
   function clearLyricReview() {
     lyricReview.prepared = lyricReview.source = lyricReview.normalized = null;
     lyricReview.matches=null;
+    clearStaffCandidates();
+    $("lyric-staff-file").value="";
+    $("lyric-staff-span").checked=false;
     $("lyric-alignment").hidden=true;
     $("lyric-anchor-fields").replaceChildren(); $("lyric-align-results").replaceChildren();
     if (lyricReview.url) URL.revokeObjectURL(lyricReview.url);
@@ -960,6 +967,71 @@
   function invalidateLyricAlignment(){
     lyricReview.matches=null;$("lyric-align-results").replaceChildren();$("lyric-ocr-confirm").checked=false;updateLyricControls();
   }
+  function clearStaffCandidates(){
+    lyricReview.staff=null;
+    if(lyricReview.staffURL)URL.revokeObjectURL(lyricReview.staffURL);
+    lyricReview.staffURL=null;
+    $("lyric-staff-preview").hidden=true;
+    $("lyric-staff-image").removeAttribute("src");
+    $("lyric-staff-overlay").replaceChildren();
+    $("lyric-staff-candidates").replaceChildren();
+    status("lyric-staff-status","");
+  }
+  $("lyric-staff-file").addEventListener("change",()=>{
+    clearStaffCandidates();$("lyric-staff-span").checked=false;invalidateLyricAlignment();
+  });
+  $("lyric-staff-span").addEventListener("change",()=>{
+    if(!$("lyric-staff-span").checked){clearStaffCandidates();invalidateLyricAlignment();}
+    updateLyricControls();
+  });
+  $("lyric-staff-detect").addEventListener("click",async()=>{
+    if(state.busy||!lyricReview.prepared||!$("lyric-staff-span").checked)return;
+    clearStaffCandidates(); invalidateLyricAlignment();
+    try {
+      if(stableJSON(buildRequest())!==lyricReview.source)throw new Error("Editor changed. Prepare again.");
+      const p=lyricReview.prepared,file=$("lyric-staff-file").files[0];
+      if(!file||!file.size||file.size>2*1024*1024)throw new Error("Choose a staff PNG/JPEG up to 2 MiB.");
+      setBusy(true);status("lyric-staff-status","Finding filled-notehead candidates…");
+      const form=new FormData();
+      form.append("file",file);form.append("score_json",JSON.stringify(lyricReview.normalized));
+      for(const [k,v] of Object.entries({score_sha256:p.score_sha256,crop_sha256:p.crop_sha256,voice:p.voice,measure:p.measure,stanza:p.stanza,lyric_width:p.width,same_span:"true"}))form.append(k,String(v));
+      const d=await api("/lyric-review/noteheads",form);
+      const integer=Number.isInteger, states=["no_clear_staff","no_candidates","ambiguous_candidates","candidates_found"];
+      if(d.version!==1||d.basis!=="unreviewed_staff_notehead_candidates"||d.score_sha256!==p.score_sha256||d.crop_sha256!==p.crop_sha256||d.staff_sha256!==await hashFile(file)||d.voice!==p.voice||d.measure!==p.measure||d.stanza!==p.stanza||d.width!==p.width||
+        !integer(d.height)||d.height<60||d.height>800||!states.includes(d.detector_state)||
+        !Array.isArray(d.staff_lines)||![0,5].includes(d.staff_lines.length)||d.staff_lines.some((y,i)=>!integer(y)||y<0||y>=d.height||(i&&y<=d.staff_lines[i-1]))||
+        !Array.isArray(d.candidates)||d.candidates.length>64||d.candidates.some((c,i)=>!c||c.candidate!==i+1||![c.left,c.top,c.right,c.bottom,c.x,c.y].every(integer)||c.left<0||c.top<0||c.right>d.width||c.bottom>d.height||c.left>c.x||c.x>=c.right||c.top>c.y||c.y>=c.bottom||(i&&c.x<d.candidates[i-1].x))||
+        !["unsupported_event_types","uncertain_detection","candidate_count_mismatch","review_ordered_candidates"].includes(d.proposal_state)||!Array.isArray(d.proposals)||
+        (d.proposal_state==="review_ordered_candidates"?(d.detector_state!=="candidates_found"||d.staff_lines.length!==5||d.proposals.length!==p.events.length||d.candidates.length!==p.events.length||d.proposals.some((a,i)=>!a||a.event!==p.events[i].event||a.candidate!==i+1||a.x!==d.candidates[i].x||(i&&a.x-d.proposals[i-1].x<4))):d.proposals.length!==0))
+        throw new Error("Invalid notehead candidate response.");
+      if(stableJSON(buildRequest())!==lyricReview.source)throw new Error("Editor changed. Prepare again.");
+      lyricReview.staff=d;
+      lyricReview.staffURL=URL.createObjectURL(file);
+      $("lyric-staff-image").src=lyricReview.staffURL;
+      $("lyric-staff-preview").hidden=false;
+      for(const c of d.candidates){
+        const box=document.createElement("div");
+        Object.assign(box.style,{position:"absolute",boxSizing:"border-box",border:"2px solid #e45416",left:(100*c.left/d.width)+"%",top:(100*c.top/d.height)+"%",width:(100*(c.right-c.left)/d.width)+"%",height:(100*(c.bottom-c.top)/d.height)+"%"});
+        $("lyric-staff-overlay").append(box);
+        const li=document.createElement("li");li.textContent="Candidate "+c.candidate+" · x="+c.x+" px, y="+c.y+" px";$("lyric-staff-candidates").append(li);
+      }
+      const reasons={unsupported_event_types:"Written events require manual anchors (rest, hollow or unsupported duration, or tuplet).",uncertain_detection:"No clear unambiguous notehead sequence. Mark positions manually.",candidate_count_mismatch:"Candidate count differs from written events. Mark positions manually.",review_ordered_candidates:"Unreviewed ordered positions available. Check every box against the source; copy only if correct."};
+      status("lyric-staff-status",d.candidates.length+" candidate(s). "+reasons[d.proposal_state],d.proposals.length===0);
+    }catch(error){clearStaffCandidates();status("lyric-staff-status",error.message,true);}
+    finally{setBusy(false);}
+  });
+  $("lyric-staff-copy").addEventListener("click",()=>{
+    if(state.busy||!lyricReview.staff||!$("lyric-staff-span").checked)return;
+    try {
+      if(stableJSON(buildRequest())!==lyricReview.source)throw new Error("Editor changed. Prepare again.");
+      for(const a of lyricReview.staff.proposals){
+        const field=$("lyric-anchor-fields").querySelector('input[data-anchor="'+a.event+'"]');
+        if(field&&!field.value.trim())field.value=String(a.x);
+      }
+      invalidateLyricAlignment();
+      status("lyric-staff-status","Candidate positions copied into empty fields only. Verify each position before suggesting matches.");
+    }catch(error){status("lyric-staff-status",error.message,true);}
+  });
   $("lyric-ocr-image").addEventListener("click",event=>{
     if(state.busy||!lyricReview.prepared||$("lyric-alignment").hidden||!$("lyric-alignment").open)return;
     const field=[...$("lyric-anchor-fields").querySelectorAll("input")].find(e=>!e.value);
