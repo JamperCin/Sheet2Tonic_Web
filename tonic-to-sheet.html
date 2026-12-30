@@ -116,6 +116,39 @@
           <button id="apply-normalized" class="btn btn-secondary" type="button">Use explicit events in editor</button>
         </div>
         <p id="editor-status" class="reverse-status" role="status" aria-live="polite"></p>
+        <details class="reverse-ai" id="lyric-ocr-workspace">
+          <summary>Review scanned lyric line (local OCR)</summary>
+          <p class="reverse-hint">Use a tightly cropped image of one lyric line in one measure, after entering or importing explicit notes. OCR runs on the Sheet2Tonic backend only, never OpenAI. Assign recognized text to eligible written notes yourself; OCR confidence does not verify the spelling or alignment.</p>
+          <button id="lyric-ocr-check" class="btn btn-secondary" type="button">Check OCR availability</button>
+          <label class="reverse-field">OCR language
+            <select id="lyric-ocr-language" class="text-input"><option value="">Check availability first</option></select>
+          </label>
+          <label class="reverse-field">Cropped lyric line (PNG or JPEG, up to 2 MiB)
+            <input id="lyric-ocr-file" type="file" accept="image/png,image/jpeg" class="text-input">
+          </label>
+          <div class="reverse-settings">
+            <label class="reverse-field">Voice
+              <select id="lyric-ocr-voice" class="text-input"><option value="soprano">Soprano</option><option value="alto">Alto</option><option value="tenor">Tenor</option><option value="bass">Bass</option></select>
+            </label>
+            <label class="reverse-field">Written measure
+              <input id="lyric-ocr-measure" type="number" min="1" max="64" value="1" class="text-input">
+            </label>
+            <label class="reverse-field">Stanza
+              <input id="lyric-ocr-stanza" type="number" min="1" max="8" value="1" class="text-input">
+            </label>
+          </div>
+          <button id="lyric-ocr-prepare" class="btn btn-secondary" type="button" disabled>Read cropped lyric line</button>
+          <p id="lyric-ocr-status" role="status" class="reverse-status" aria-live="polite"></p>
+          <div id="lyric-ocr-result" hidden>
+            <img id="lyric-ocr-image" alt="Source lyric crop" style="max-width:100%;height:auto;background:white">
+            <h3>Unreviewed OCR words</h3>
+            <ul id="lyric-ocr-words"></ul>
+            <p class="reverse-hint">Type only verified text into its correct note below. Leave uncertain or non-sung slots blank. Existing lyrics are not replaced. Use explicit editor notation for extensions.</p>
+            <div id="lyric-ocr-slots"></div>
+            <label class="reverse-consent"><input id="lyric-ocr-confirm" type="checkbox"><span>I checked the selected voice, written measure, stanza, text and note alignment against the source.</span></label>
+            <button id="lyric-ocr-apply" class="btn btn-secondary" type="button" disabled>Add reviewed lyrics to editor</button>
+          </div>
+        </details>
         <details class="reverse-ai" id="local-review-workspace">
           <summary>Review offline recognition packet (experimental)</summary>
           <p class="reverse-hint">Import a packet produced locally from complete, manually selected measure crops. Source pixels remain in this browser. The synthetic model suggestions are not notation; type the exact reviewed measure, including punctuation, and check all omissions. No recognition or score export occurs automatically.</p>
@@ -286,6 +319,6 @@
   <script src="/config.js" defer></script>
   <script src="/assets/api-access.js?v=1" defer></script>
   <script src="/assets/conversion-agent.js?v=1" defer></script>
-  <script src="/assets/tonic-workspace.js?v=11" defer></script>
+  <script src="/assets/tonic-workspace.js?v=12" defer></script>
 </body>
 </html>

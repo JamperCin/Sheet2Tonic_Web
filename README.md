@@ -271,3 +271,16 @@ Use structured MusicXML or explicit editor notation only. Lyrics survive
 normalization, exact import and export, including tuplets and ties.
 Unsupported lyric forms fail explicitly. Image recognition/correction
 and page append remain lyric-free.
+
+
+### Scanned lyric line review (research)
+
+With explicit notation in the editor, check local OCR availability,
+choose an installed language, and select one cropped PNG/JPEG lyric
+line (up to 2 MiB), voice, written measure and stanza. Inspect the
+unreviewed OCR words and confidence, assign text manually to available
+note starts, and explicitly confirm before applying. Only reviewed
+additions are accepted; the returned score is checked against the
+original. Existing lyrics and musical events are preserved. This
+requires the matching opt-in research backend and installed local OCR
+language data. No provider upload, automatic alignment or training.

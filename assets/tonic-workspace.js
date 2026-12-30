@@ -10,6 +10,7 @@
   const state = {busy: false, result: null, scoreRequest: null, normalized: null, candidate: null, reviewContext: null, correction: null,
     page: 0, pageUrl: null, imageUrl: null, imageFile: null, preparedRegion: false, rowCandidates: [], preparedHeight: 0, pdfFile: null, pdfCount: 0, guideUrl: null, suggestions: [], importText: null, importParts: [], importCandidate: null};
   let typedPlanner, xmlPlanner, scanPlanner;
+  const lyricReview = {prepared:null, source:null, normalized:null, url:null};
   const localReview = {packet:null, rows:[], candidate:null};
   const major = ["C","G","D","A","E","B","F#","C#","F","Bb","Eb","Ab","Db","Gb","Cb"];
   const minor = ["A","E","B","F#","C#","G#","D#","A#","D","G","C","F","Bb","Eb","Ab"];
@@ -583,6 +584,7 @@
   }
   function updateControls() {
     const b = state.busy;
+    updateLyricControls();
     $("editor-fields").disabled = b;
     for (const id of ["render-score", "normalize-score", "load-example",
                       "ai-file", "ai-measures", "ai-confirm", "ai-pdf-page", "ai-recovery", "ai-blank-rests", "ai-region-enabled", "ai-suggested-region", ...regionEdges.map(edge => "ai-region-" + edge), ...digits.map((_,i) => "ai-digit-offset-" + i), ...voices.map(name => "ai-source-octave-" + name)]) $(id).disabled = b;
@@ -824,6 +826,112 @@
     lyricSchedule(request);
     return request;
   }
+  function updateLyricControls() {
+    const b = state.busy;
+    for (const name of ["check","language","file","voice","measure","stanza","confirm"]) $("lyric-ocr-"+name).disabled = b;
+    $("lyric-ocr-prepare").disabled = b || !$("lyric-ocr-language").value || !$("lyric-ocr-file").files.length || $("rhythm-format").value !== "explicit";
+    $("lyric-ocr-apply").disabled = b || !lyricReview.prepared || !$("lyric-ocr-confirm").checked;
+    for (const field of $("lyric-ocr-slots").querySelectorAll("input,select")) field.disabled = b;
+  }
+  function clearLyricReview() {
+    lyricReview.prepared = lyricReview.source = lyricReview.normalized = null;
+    if (lyricReview.url) URL.revokeObjectURL(lyricReview.url);
+    lyricReview.url = null;
+    $("lyric-ocr-image").removeAttribute("src");
+    $("lyric-ocr-result").hidden = true;
+    $("lyric-ocr-confirm").checked = false;
+    $("lyric-ocr-slots").replaceChildren();
+    $("lyric-ocr-words").replaceChildren();
+    updateLyricControls();
+  }
+  const stableJSON = value => JSON.stringify(value, (_,v) => v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])) : v);
+  $("lyric-ocr-check").addEventListener("click", async () => {
+    if (state.busy) return;
+    clearLyricReview();
+    $("lyric-ocr-language").replaceChildren(new Option("Check availability first",""));
+    setBusy(true);
+    try {
+      const response=await Sheet2TonicAccess.request(apiURL("/lyric-review/status"),{cache:"no-store",signal:AbortSignal.timeout(8000)});
+      if(!response.ok) throw new Error("OCR status unavailable.");
+      const data=await response.json();
+      if(data.version!==1 || data.review_required!==true || data.automatic_alignment!==false || !Array.isArray(data.languages) || data.languages.length>8 || data.languages.some(l=>typeof l!=="string" || !/^[a-z]{3}(?:_[a-z]{3,8})?$/.test(l)) || new Set(data.languages).size!==data.languages.length) throw new Error("Incompatible OCR configuration.");
+      if(data.state!=="configured" || !data.languages.length) throw new Error("Local OCR is not configured. You can still type lyrics manually.");
+      $("lyric-ocr-language").replaceChildren(...data.languages.map(l=>new Option(l,l)));
+      status("lyric-ocr-status","Local OCR configured. Choose a one-line crop and its target.");
+    } catch(error) {status("lyric-ocr-status",error.message,true);}
+    finally {setBusy(false);}
+  });
+  for (const field of ["language","file","voice","measure","stanza"]) $("lyric-ocr-"+field).addEventListener("change",()=>{clearLyricReview();status("lyric-ocr-status","");});
+  $("lyric-ocr-confirm").addEventListener("change",updateLyricControls);
+  $("lyric-ocr-prepare").addEventListener("click",async()=>{
+    if(state.busy)return;
+    clearLyricReview();
+    try {
+      const source=buildRequest(), file=$("lyric-ocr-file").files[0], voice=$("lyric-ocr-voice").value,
+        measure=Number($("lyric-ocr-measure").value), stanza=Number($("lyric-ocr-stanza").value), language=$("lyric-ocr-language").value;
+      if(source.rhythm_format!=="explicit" || !source.voices.some(v=>v.name===voice && v.measures[measure-1]) || !Number.isInteger(measure) || !Number.isInteger(stanza) || stanza<1 || stanza>8 || !file || !file.size || file.size>2*1024*1024 || !language)
+        throw new Error("Choose an explicit score, selected voice, valid measure and stanza, and one crop up to 2 MiB.");
+      setBusy(true); status("lyric-ocr-status","Validating score and reading local crop…");
+      const normalized=validateImported(await api("/normalize",source),Object.fromEntries(source.voices.map(v=>[v.name,v.name])));
+      if (stableJSON(contextSchedule(source))!==stableJSON(contextSchedule(normalized)) || stableJSON(tupletSchedule(source))!==stableJSON(tupletSchedule(normalized)) || stableJSON(lyricSchedule(source))!==stableJSON(lyricSchedule(normalized))) throw new Error("Normalization did not preserve written notation metadata.");
+      const form=new FormData();
+      form.append("file",file);form.append("score_json",JSON.stringify(normalized));
+      for(const [k,v] of Object.entries({voice,measure,stanza,language}))form.append(k,String(v));
+      const data=await api("/lyric-review/prepare",form);
+      const digest=v=>typeof v==="string" && /^[a-f0-9]{64}$/.test(v);
+      if(data.version!==1 || data.basis!=="unreviewed_local_ocr" || data.voice!==voice || data.measure!==measure || data.stanza!==stanza || data.language!==language || !digest(data.score_sha256) || !digest(data.crop_sha256) ||
+        !Number.isInteger(data.width) || data.width<80 || data.width>2400 || !Number.isInteger(data.height) || data.height<20 || data.height>400 ||
+        !Array.isArray(data.slots) || !data.slots.length || data.slots.length>64 || new Set(data.slots.map(s=>s.event)).size!==data.slots.length || data.slots.some(s=>!Number.isInteger(s.event)||s.event<1||s.event>64||typeof s.notation!=="string"||s.notation.length>32) ||
+        !Array.isArray(data.words) || data.words.length>64 || data.words.some(w=>typeof w.text!=="string" || !w.text || w.text.length>256 || !Number.isFinite(w.confidence)||w.confidence<0||w.confidence>100||![w.x,w.y,w.width,w.height].every(Number.isInteger)||w.x<0||w.y<0||w.width<1||w.height<1||w.x+w.width>data.width||w.y+w.height>data.height) || !Number.isInteger(data.skipped) || data.skipped<0)
+        throw new Error("Invalid local OCR review response.");
+      const localDigest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",await file.arrayBuffer())), b=>b.toString(16).padStart(2,"0")).join("");
+      if(localDigest!==data.crop_sha256) throw new Error("The OCR response does not match this crop.");
+      lyricReview.prepared=data; lyricReview.source=stableJSON(source); lyricReview.normalized=normalized;
+      lyricReview.url=URL.createObjectURL(file); $("lyric-ocr-image").src=lyricReview.url;
+      for(const w of data.words) {
+        const li=document.createElement("li");li.textContent=w.text+" · OCR "+w.confidence+"% · x="+w.x+" px";$("lyric-ocr-words").append(li);
+      }
+      if(!data.words.length) $("lyric-ocr-words").textContent="No readable words found. Use manual review.";
+      for(const slot of data.slots) {
+        const label=document.createElement("label");label.className="reverse-field";label.textContent="Written event "+slot.event+" · "+slot.notation;
+        const input=document.createElement("input");input.className="text-input";input.maxLength=128;input.dataset.event=slot.event;input.type="text";input.placeholder="Verified lyric (optional)";
+        const select=document.createElement("select");select.className="text-input";select.dataset.syllabic=slot.event;select.setAttribute("aria-label","Syllabic label for event "+slot.event);
+        for(const v of ["-","single","begin","middle","end"])select.add(new Option(v==="-"?"Syllabic unspecified":v,v));
+        label.append(input,select);$("lyric-ocr-slots").append(label);
+        input.addEventListener("input",()=>{$("lyric-ocr-confirm").checked=false;updateLyricControls();});
+        select.addEventListener("change",()=>{$("lyric-ocr-confirm").checked=false;updateLyricControls();});
+      }
+      $("lyric-ocr-result").hidden=false; status("lyric-ocr-status","Unreviewed OCR ready. Assign and confirm the text yourself."+ (data.skipped?" Some OCR entries were omitted.":""));
+    } catch(error){clearLyricReview();status("lyric-ocr-status",error.message,true);}
+    finally{setBusy(false);}
+  });
+  $("lyric-ocr-apply").addEventListener("click",async()=>{
+    if(state.busy || !lyricReview.prepared || !$("lyric-ocr-confirm").checked)return;
+    try {
+      if(stableJSON(buildRequest())!==lyricReview.source) throw new Error("Editor changed. Prepare the lyric crop again.");
+      const p=lyricReview.prepared, base=lyricReview.normalized, edits=[...$("lyric-ocr-slots").querySelectorAll("input[data-event]")].filter(e=>e.value.length).map(e=>({event:Number(e.dataset.event),text:e.value,syllabic:$("lyric-ocr-slots").querySelector('[data-syllabic="'+e.dataset.event+'"]').value}));
+      if(!edits.length)throw new Error("Enter at least one verified lyric.");
+      setBusy(true);status("lyric-ocr-status","Validating reviewed lyric additions…");
+      const result=await api("/lyric-review/apply",{score:base,score_sha256:p.score_sha256,voice:p.voice,measure:p.measure,stanza:p.stanza,reviewed:true,edits});
+      if(result.version!==1 || result.basis!=="caller_reviewed_lyric_additions")throw new Error("Invalid lyric validation response.");
+      const candidate=validateImported(result.candidate,Object.fromEntries(base.voices.map(v=>[v.name,v.name])));
+      // Independently verify the complete returned score against the exact requested additions.
+      const expected=JSON.parse(JSON.stringify(base)), part=expected.voices.find(v=>v.name===p.voice);
+      const original=part.measures[p.measure-1], prefix=original.match(/^(?:@key=[^;\r\n]{1,16};[ \t]+)?(?:@meter=[^;\r\n]{1,8};[ \t]+)?(?:@repeat=(?:start|end|both);[ \t]+)?(?:@ending=(?:1-(?:start|stop|both)|2-(?:start|stop|both|discontinue|both-discontinue));[ \t]+)?/)[0];
+      let event=0;
+      part.measures[p.measure-1]=prefix+[...original.slice(prefix.length).matchAll(/[^\s\[\]]+(?:\[[^\[\]\r\n]*\])*/g)].map(m=>{
+        const token=m[0];if(token.startsWith("T"))return token;
+        event++;const edit=edits.find(e=>e.event===event);if(!edit)return token;
+        const head=token.split("[",1)[0], suffix=[...token.matchAll(/\[[^\[\]\r\n]*\]/g)].map(x=>x[0]);
+        suffix.push("["+p.stanza+"|"+edit.syllabic+"|"+edit.text+"]");suffix.sort((a,b)=>Number(a[1])-Number(b[1]));
+        return head+suffix.join("");
+      }).join(" ");
+      if(stableJSON(candidate)!==stableJSON(expected))throw new Error("Returned score did not preserve the reviewed additions and original notation.");
+      if(stableJSON(buildRequest())!==lyricReview.source)throw new Error("Editor changed. Prepare again.");
+      useRequest(candidate);clearLyricReview();status("lyric-ocr-status","Reviewed lyrics added. Engrave again to preview.");
+    } catch(error){status("lyric-ocr-status",error.message,true);}
+    finally{setBusy(false);}
+  });
   $("import-file").addEventListener("change", () => {
     clearImportParts();
     status("import-status", "");
