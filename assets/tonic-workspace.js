@@ -10,7 +10,7 @@
   const state = {busy: false, result: null, scoreRequest: null, normalized: null, candidate: null, reviewContext: null, correction: null,
     page: 0, pageUrl: null, imageUrl: null, imageFile: null, preparedRegion: false, rowCandidates: [], preparedHeight: 0, pdfFile: null, pdfCount: 0, guideUrl: null, suggestions: [], importText: null, importParts: [], importCandidate: null};
   let typedPlanner, xmlPlanner, scanPlanner;
-  const lyricReview = {prepared:null, source:null, normalized:null, url:null};
+  const lyricReview = {prepared:null, source:null, normalized:null, url:null, rows:null, matches:null};
   const localReview = {packet:null, rows:[], candidate:null};
   const major = ["C","G","D","A","E","B","F#","C#","F","Bb","Eb","Ab","Db","Gb","Cb"];
   const minor = ["A","E","B","F#","C#","G#","D#","A#","D","G","C","F","Bb","Eb","Ab"];
@@ -828,13 +828,21 @@
   }
   function updateLyricControls() {
     const b = state.busy;
-    for (const name of ["check","language","file","voice","measure","stanza","confirm"]) $("lyric-ocr-"+name).disabled = b;
+    for (const name of ["check","language","file","voice","measure","stanza","confirm","row"]) $("lyric-ocr-"+name).disabled = b;
     $("lyric-ocr-prepare").disabled = b || !$("lyric-ocr-language").value || !$("lyric-ocr-file").files.length || $("rhythm-format").value !== "explicit";
+    $("lyric-ocr-detect").disabled = b || !$("lyric-ocr-file").files.length;
+    const anchors=[...$("lyric-anchor-fields").querySelectorAll("input")];
+    $("lyric-align-suggest").disabled = b || !lyricReview.prepared || !anchors.length || anchors.some(a=>!a.value.trim() || !a.validity.valid);
+    $("lyric-align-copy").disabled = b || !lyricReview.matches?.some(m=>m.state==="suggested");
+    for(const a of anchors)a.disabled=b;
     $("lyric-ocr-apply").disabled = b || !lyricReview.prepared || !$("lyric-ocr-confirm").checked;
     for (const field of $("lyric-ocr-slots").querySelectorAll("input,select")) field.disabled = b;
   }
   function clearLyricReview() {
     lyricReview.prepared = lyricReview.source = lyricReview.normalized = null;
+    lyricReview.matches=null;
+    $("lyric-alignment").hidden=true;
+    $("lyric-anchor-fields").replaceChildren(); $("lyric-align-results").replaceChildren();
     if (lyricReview.url) URL.revokeObjectURL(lyricReview.url);
     lyricReview.url = null;
     $("lyric-ocr-image").removeAttribute("src");
@@ -861,6 +869,34 @@
     } catch(error) {status("lyric-ocr-status",error.message,true);}
     finally {setBusy(false);}
   });
+  const hashFile=async file=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",await file.arrayBuffer())),b=>b.toString(16).padStart(2,"0")).join("");
+  $("lyric-ocr-file").addEventListener("change",()=>{
+    lyricReview.rows=null;
+    $("lyric-ocr-row").replaceChildren(new Option("Whole image (one line)",""));
+    $("lyric-row-status").textContent="";
+  });
+  $("lyric-ocr-row").addEventListener("change",clearLyricReview);
+  $("lyric-ocr-detect").addEventListener("click",async()=>{
+    if(state.busy)return;
+    clearLyricReview(); lyricReview.rows=null;
+    $("lyric-ocr-row").replaceChildren(new Option("Whole image (one line)",""));
+    try {
+      const file=$("lyric-ocr-file").files[0];
+      if(!file || !file.size || file.size>2*1024*1024)throw new Error("Choose a PNG/JPEG lyric-only crop up to 2 MiB.");
+      setBusy(true);status("lyric-row-status","Finding horizontal ink bands…");
+      const form=new FormData();form.append("file",file);
+      const data=await api("/lyric-review/rows",form);
+      if(data.version!==1 || data.basis!=="unreviewed_lyric_row_candidates" || data.crop_sha256!==await hashFile(file) ||
+         !Number.isInteger(data.width)||data.width<80||data.width>2400||!Number.isInteger(data.height)||data.height<20||data.height>800||
+         !["ink_bands","rule_like_ink","ambiguous_bands","no_clear_bands"].includes(data.method)||!Array.isArray(data.rows)||data.rows.length>8||
+         data.rows.some((r,i)=>r.row!==i+1||!Number.isInteger(r.top)||!Number.isInteger(r.bottom)||r.top<0||r.bottom>data.height||r.bottom-r.top<20||r.bottom-r.top>400||(i&&r.top<data.rows[i-1].bottom)))
+        throw new Error("Invalid row detection response.");
+      lyricReview.rows=data;
+      for(const r of data.rows)$("lyric-ocr-row").add(new Option("Candidate "+r.row+" · y="+r.top+"–"+r.bottom+" px",String(r.row)));
+      status("lyric-row-status",data.rows.length?data.rows.length+" candidate row(s). Choose the intended row; assign stanza separately.":"No clear separated row. Crop one lyric line manually.",!data.rows.length);
+    } catch(error){status("lyric-row-status",error.message,true);}
+    finally{setBusy(false);}
+  });
   for (const field of ["language","file","voice","measure","stanza"]) $("lyric-ocr-"+field).addEventListener("change",()=>{clearLyricReview();status("lyric-ocr-status","");});
   $("lyric-ocr-confirm").addEventListener("change",updateLyricControls);
   $("lyric-ocr-prepare").addEventListener("click",async()=>{
@@ -877,6 +913,10 @@
       const form=new FormData();
       form.append("file",file);form.append("score_json",JSON.stringify(normalized));
       for(const [k,v] of Object.entries({voice,measure,stanza,language}))form.append(k,String(v));
+      const rowId=$("lyric-ocr-row").value;
+      const row=rowId?lyricReview.rows?.rows.find(r=>r.row===Number(rowId)):null;
+      if(rowId&&!row)throw new Error("Detect lyric rows again.");
+      if(row){form.append("row_top",String(row.top));form.append("row_bottom",String(row.bottom));}
       const data=await api("/lyric-review/prepare",form);
       const digest=v=>typeof v==="string" && /^[a-f0-9]{64}$/.test(v);
       if(data.version!==1 || data.basis!=="unreviewed_local_ocr" || data.voice!==voice || data.measure!==measure || data.stanza!==stanza || data.language!==language || !digest(data.score_sha256) || !digest(data.crop_sha256) ||
@@ -884,14 +924,26 @@
         !Array.isArray(data.slots) || !data.slots.length || data.slots.length>64 || new Set(data.slots.map(s=>s.event)).size!==data.slots.length || data.slots.some(s=>!Number.isInteger(s.event)||s.event<1||s.event>64||typeof s.notation!=="string"||s.notation.length>32) ||
         !Array.isArray(data.words) || data.words.length>64 || data.words.some(w=>typeof w.text!=="string" || !w.text || w.text.length>256 || !Number.isFinite(w.confidence)||w.confidence<0||w.confidence>100||![w.x,w.y,w.width,w.height].every(Number.isInteger)||w.x<0||w.y<0||w.width<1||w.height<1||w.x+w.width>data.width||w.y+w.height>data.height) || !Number.isInteger(data.skipped) || data.skipped<0)
         throw new Error("Invalid local OCR review response.");
-      const localDigest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",await file.arrayBuffer())), b=>b.toString(16).padStart(2,"0")).join("");
-      if(localDigest!==data.crop_sha256) throw new Error("The OCR response does not match this crop.");
+      const localDigest=await hashFile(file);
+      if(localDigest!==data.crop_sha256 || (row&&(data.row_top!==row.top||data.row_bottom!==row.bottom||data.source_height!==lyricReview.rows.height||data.width!==lyricReview.rows.width))) throw new Error("The OCR response does not match this crop or selected row.");
+      if(data.events!==undefined && (!Array.isArray(data.events)||!data.events.length||data.events.length>64||data.events.some((e,i)=>e.event!==i+1||typeof e.notation!=="string"||e.notation.length>32||typeof e.eligible!=="boolean"||!(e.eligible?e.reason===null:["rest","tied_continuation","occupied_stanza"].includes(e.reason)))||
+          stableJSON(data.events.filter(e=>e.eligible).map(({event,notation})=>({event,notation})))!==stableJSON(data.slots)))throw new Error("Invalid written-event alignment targets.");
       lyricReview.prepared=data; lyricReview.source=stableJSON(source); lyricReview.normalized=normalized;
       lyricReview.url=URL.createObjectURL(file); $("lyric-ocr-image").src=lyricReview.url;
       for(const w of data.words) {
         const li=document.createElement("li");li.textContent=w.text+" · OCR "+w.confidence+"% · x="+w.x+" px";$("lyric-ocr-words").append(li);
       }
       if(!data.words.length) $("lyric-ocr-words").textContent="No readable words found. Use manual review.";
+      if(Array.isArray(data.events)){
+        $("lyric-alignment").hidden=false;
+        for(const event of data.events){
+          const label=document.createElement("label"); label.className="reverse-field";
+          label.textContent="Event "+event.event+" · "+event.notation+(event.eligible?"":" ("+event.reason.replaceAll("_"," ")+")");
+          const field=document.createElement("input");field.type="number";field.min="0";field.max=String(data.width-1);field.step="1";field.className="text-input";field.dataset.anchor=event.event;field.placeholder="x position (px)";
+          field.addEventListener("input",invalidateLyricAlignment);
+          label.append(field);$("lyric-anchor-fields").append(label);
+        }
+      }
       for(const slot of data.slots) {
         const label=document.createElement("label");label.className="reverse-field";label.textContent="Written event "+slot.event+" · "+slot.notation;
         const input=document.createElement("input");input.className="text-input";input.maxLength=128;input.dataset.event=slot.event;input.type="text";input.placeholder="Verified lyric (optional)";
@@ -904,6 +956,49 @@
       $("lyric-ocr-result").hidden=false; status("lyric-ocr-status","Unreviewed OCR ready. Assign and confirm the text yourself."+ (data.skipped?" Some OCR entries were omitted.":""));
     } catch(error){clearLyricReview();status("lyric-ocr-status",error.message,true);}
     finally{setBusy(false);}
+  });
+  function invalidateLyricAlignment(){
+    lyricReview.matches=null;$("lyric-align-results").replaceChildren();$("lyric-ocr-confirm").checked=false;updateLyricControls();
+  }
+  $("lyric-ocr-image").addEventListener("click",event=>{
+    if(state.busy||!lyricReview.prepared||$("lyric-alignment").hidden||!$("lyric-alignment").open)return;
+    const field=[...$("lyric-anchor-fields").querySelectorAll("input")].find(e=>!e.value);
+    if(!field)return;
+    const rect=event.currentTarget.getBoundingClientRect();
+    field.value=String(Math.max(0,Math.min(lyricReview.prepared.width-1,Math.round((event.clientX-rect.left)/rect.width*lyricReview.prepared.width))));
+    invalidateLyricAlignment();
+  });
+  $("lyric-align-suggest").addEventListener("click",async()=>{
+    if(state.busy||!lyricReview.prepared)return;
+    invalidateLyricAlignment();
+    try {
+      if(stableJSON(buildRequest())!==lyricReview.source)throw new Error("Editor changed. Prepare again.");
+      const p=lyricReview.prepared, anchors=[...$("lyric-anchor-fields").querySelectorAll("input")].map(e=>({event:Number(e.dataset.anchor),x:e.value.trim()?Number(e.value):NaN}));
+      if(anchors.length!==p.events.length||anchors.some((a,i)=>!Number.isInteger(a.x)||a.x<0||a.x>=p.width||(i&&a.x-anchors[i-1].x<4)))throw new Error("Enter every written event's increasing x position, at least four pixels apart.");
+      setBusy(true);status("lyric-ocr-status","Checking geometric alignment…");
+      const result=await api("/lyric-review/align",{score:lyricReview.normalized,score_sha256:p.score_sha256,crop_sha256:p.crop_sha256,voice:p.voice,measure:p.measure,stanza:p.stanza,width:p.width,height:p.height,anchors,words:p.words});
+      const states=["suggested","low_confidence","joined_or_wide","ambiguous","too_far","blocked_event","collision"];
+      const matches=result.matches;
+      if(result.version!==1||result.basis!=="unreviewed_geometric_proposals"||result.score_sha256!==p.score_sha256||result.crop_sha256!==p.crop_sha256||result.voice!==p.voice||result.measure!==p.measure||result.stanza!==p.stanza||
+         !Array.isArray(matches)||matches.length!==p.words.length||matches.some((m,i)=>m.word!==i+1||!states.includes(m.state)||!p.events.some(e=>e.event===m.nearest_event)||!Number.isFinite(m.distance_px)||m.distance_px<0||m.distance_px>p.width||(m.state==="suggested"?(m.event!==m.nearest_event||!p.slots.some(s=>s.event===m.event)):m.event!==null))||
+         new Set(matches.filter(m=>m.state==="suggested").map(m=>m.event)).size!==matches.filter(m=>m.state==="suggested").length)throw new Error("Invalid geometric proposal response.");
+      lyricReview.matches=matches;
+      for(const m of matches){
+        const li=document.createElement("li");li.textContent=p.words[m.word-1].text+" · "+(m.state==="suggested"?"proposed event "+m.event+" ("+m.distance_px+" px)":"review: "+m.state.replaceAll("_"," ")+" (nearest "+m.nearest_event+")");$("lyric-align-results").append(li);
+      }
+      if(!matches.length)$("lyric-align-results").textContent="No OCR words to align.";
+      status("lyric-ocr-status","Unreviewed alignment proposals ready. No text or notation has been changed.");
+    }catch(error){status("lyric-ocr-status",error.message,true);}
+    finally{setBusy(false);}
+  });
+  $("lyric-align-copy").addEventListener("click",()=>{
+    if(state.busy||!lyricReview.prepared||!lyricReview.matches)return;
+    for(const m of lyricReview.matches.filter(m=>m.state==="suggested")){
+      const field=$("lyric-ocr-slots").querySelector('input[data-event="'+m.event+'"]');
+      if(field&&!field.value)field.value=lyricReview.prepared.words[m.word-1].text;
+    }
+    $("lyric-ocr-confirm").checked=false;updateLyricControls();
+    status("lyric-ocr-status","Proposals copied to empty review fields only. Verify every assignment before confirming.");
   });
   $("lyric-ocr-apply").addEventListener("click",async()=>{
     if(state.busy || !lyricReview.prepared || !$("lyric-ocr-confirm").checked)return;

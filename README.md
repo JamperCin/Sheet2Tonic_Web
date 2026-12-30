@@ -284,3 +284,15 @@ additions are accepted; the returned score is checked against the
 original. Existing lyrics and musical events are preserved. This
 requires the matching opt-in research backend and installed local OCR
 language data. No provider upload, automatic alignment or training.
+
+
+### Advisory lyric geometry (research)
+
+Find separated horizontal bands in a caller-cropped lyric-only block for
+one measure, select an OCR row and stanza, then mark the horizontal pixel
+positions of every written event, including rests, ties and occupied
+stanzas. Suggest geometry-based matches; ambiguous, low-confidence and
+conflicting entries are not copied. Explicitly copy clear matches into
+empty review fields, correct them and confirm before applying. Existing
+single-line/manual review stays available. This does not detect noteheads,
+infer word splitting, or auto-attach lyrics.
