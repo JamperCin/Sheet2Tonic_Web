@@ -984,6 +984,14 @@
     if(!$("lyric-staff-span").checked){clearStaffCandidates();invalidateLyricAlignment();}
     updateLyricControls();
   });
+  const staffKinds=["filled_head","hollow_head","half_rest_block","whole_rest_block"];
+  function expectedStaffKind(event){
+    const raw=event.notation?.match(/:(\d+(?:[/.]\d+)?)~?$/)?.[1];
+    if(!raw)return null;
+    const [numerator,denominator]=raw.split("/").map(Number), duration=denominator===undefined?numerator:numerator/denominator;
+    if(event.reason==="rest")return duration===2?"half_rest_block":duration===4?"whole_rest_block":null;
+    return [2,4].includes(duration)?"hollow_head":[1,.5,.25,.125,.0625].includes(duration)?"filled_head":null;
+  }
   $("lyric-staff-detect").addEventListener("click",async()=>{
     if(state.busy||!lyricReview.prepared||!$("lyric-staff-span").checked)return;
     clearStaffCandidates(); invalidateLyricAlignment();
@@ -991,19 +999,19 @@
       if(stableJSON(buildRequest())!==lyricReview.source)throw new Error("Editor changed. Prepare again.");
       const p=lyricReview.prepared,file=$("lyric-staff-file").files[0];
       if(!file||!file.size||file.size>2*1024*1024)throw new Error("Choose a staff PNG/JPEG up to 2 MiB.");
-      setBusy(true);status("lyric-staff-status","Finding filled-notehead candidates…");
+      setBusy(true);status("lyric-staff-status","Finding staff symbol candidates…");
       const form=new FormData();
       form.append("file",file);form.append("score_json",JSON.stringify(lyricReview.normalized));
-      for(const [k,v] of Object.entries({score_sha256:p.score_sha256,crop_sha256:p.crop_sha256,voice:p.voice,measure:p.measure,stanza:p.stanza,lyric_width:p.width,same_span:"true"}))form.append(k,String(v));
+      for(const [k,v] of Object.entries({score_sha256:p.score_sha256,crop_sha256:p.crop_sha256,voice:p.voice,measure:p.measure,stanza:p.stanza,lyric_width:p.width,same_span:"true",candidate_version:"2"}))form.append(k,String(v));
       const d=await api("/lyric-review/noteheads",form);
       const integer=Number.isInteger, states=["no_clear_staff","no_candidates","ambiguous_candidates","candidates_found"];
-      if(d.version!==1||d.basis!=="unreviewed_staff_notehead_candidates"||d.score_sha256!==p.score_sha256||d.crop_sha256!==p.crop_sha256||d.staff_sha256!==await hashFile(file)||d.voice!==p.voice||d.measure!==p.measure||d.stanza!==p.stanza||d.width!==p.width||
-        !integer(d.height)||d.height<60||d.height>800||!states.includes(d.detector_state)||
+      if(d.version!==2||d.basis!=="unreviewed_staff_symbol_candidates"||d.score_sha256!==p.score_sha256||d.crop_sha256!==p.crop_sha256||d.staff_sha256!==await hashFile(file)||d.voice!==p.voice||d.measure!==p.measure||d.stanza!==p.stanza||d.width!==p.width||
+        !integer(d.height)||d.height<60||d.height>800||!states.includes(d.detector_state)||!Number.isFinite(d.skew_degrees)||Math.abs(d.skew_degrees)>2||
         !Array.isArray(d.staff_lines)||![0,5].includes(d.staff_lines.length)||d.staff_lines.some((y,i)=>!integer(y)||y<0||y>=d.height||(i&&y<=d.staff_lines[i-1]))||
-        !Array.isArray(d.candidates)||d.candidates.length>64||d.candidates.some((c,i)=>!c||c.candidate!==i+1||![c.left,c.top,c.right,c.bottom,c.x,c.y].every(integer)||c.left<0||c.top<0||c.right>d.width||c.bottom>d.height||c.left>c.x||c.x>=c.right||c.top>c.y||c.y>=c.bottom||(i&&c.x<d.candidates[i-1].x))||
-        !["unsupported_event_types","uncertain_detection","candidate_count_mismatch","review_ordered_candidates"].includes(d.proposal_state)||!Array.isArray(d.proposals)||
-        (d.proposal_state==="review_ordered_candidates"?(d.detector_state!=="candidates_found"||d.staff_lines.length!==5||d.proposals.length!==p.events.length||d.candidates.length!==p.events.length||d.proposals.some((a,i)=>!a||a.event!==p.events[i].event||a.candidate!==i+1||a.x!==d.candidates[i].x||(i&&a.x-d.proposals[i-1].x<4))):d.proposals.length!==0))
-        throw new Error("Invalid notehead candidate response.");
+        !Array.isArray(d.candidates)||d.candidates.length>64||d.candidates.some((c,i)=>!c||c.candidate!==i+1||!staffKinds.includes(c.kind)||![c.left,c.top,c.right,c.bottom,c.x,c.y].every(integer)||c.left<0||c.top<0||c.right>d.width||c.bottom>d.height||c.left>c.x||c.x>=c.right||c.top>c.y||c.y>=c.bottom||(i&&c.x<d.candidates[i-1].x))||
+        !["unsupported_event_types","uncertain_detection","candidate_count_mismatch","candidate_type_mismatch","review_ordered_candidates"].includes(d.proposal_state)||!Array.isArray(d.proposals)||
+        (d.proposal_state==="review_ordered_candidates"?(d.detector_state!=="candidates_found"||d.staff_lines.length!==5||tupletSchedule(lyricReview.normalized).some(t=>t[0]===p.voice&&t[1]===p.measure-1)||d.proposals.length!==p.events.length||d.candidates.length!==p.events.length||d.proposals.some((a,i)=>!a||a.event!==p.events[i].event||a.candidate!==i+1||a.x!==d.candidates[i].x||a.kind!==d.candidates[i].kind||a.kind!==expectedStaffKind(p.events[i])||(i&&a.x-d.proposals[i-1].x<4))):d.proposals.length!==0))
+        throw new Error("Invalid staff symbol candidate response.");
       if(stableJSON(buildRequest())!==lyricReview.source)throw new Error("Editor changed. Prepare again.");
       lyricReview.staff=d;
       lyricReview.staffURL=URL.createObjectURL(file);
@@ -1013,10 +1021,10 @@
         const box=document.createElement("div");
         Object.assign(box.style,{position:"absolute",boxSizing:"border-box",border:"2px solid #e45416",left:(100*c.left/d.width)+"%",top:(100*c.top/d.height)+"%",width:(100*(c.right-c.left)/d.width)+"%",height:(100*(c.bottom-c.top)/d.height)+"%"});
         $("lyric-staff-overlay").append(box);
-        const li=document.createElement("li");li.textContent="Candidate "+c.candidate+" · x="+c.x+" px, y="+c.y+" px";$("lyric-staff-candidates").append(li);
+        const li=document.createElement("li");li.textContent="Candidate "+c.candidate+" · "+c.kind.replaceAll("_"," ")+" · x="+c.x+" px, y="+c.y+" px";$("lyric-staff-candidates").append(li);
       }
-      const reasons={unsupported_event_types:"Written events require manual anchors (rest, hollow or unsupported duration, or tuplet).",uncertain_detection:"No clear unambiguous notehead sequence. Mark positions manually.",candidate_count_mismatch:"Candidate count differs from written events. Mark positions manually.",review_ordered_candidates:"Unreviewed ordered positions available. Check every box against the source; copy only if correct."};
-      status("lyric-staff-status",d.candidates.length+" candidate(s). "+reasons[d.proposal_state],d.proposals.length===0);
+      const reasons={unsupported_event_types:"Written events require manual anchors (unsupported glyph duration, rest or tuplet).",uncertain_detection:"No clear unambiguous symbol sequence. Mark positions manually.",candidate_count_mismatch:"Candidate count differs from written events. Mark positions manually.",candidate_type_mismatch:"Candidate symbol types differ from written events. Mark positions manually.",review_ordered_candidates:"Unreviewed ordered positions available. Check every box against the source; copy only if correct."};
+      status("lyric-staff-status",d.candidates.length+" candidate(s). "+(d.skew_degrees?"Mild skew corrected; source x positions preserved. ":"")+reasons[d.proposal_state],d.proposals.length===0);
     }catch(error){clearStaffCandidates();status("lyric-staff-status",error.message,true);}
     finally{setBusy(false);}
   });

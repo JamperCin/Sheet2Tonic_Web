@@ -309,3 +309,15 @@ shapes and mismatched counts require manual positioning. The local
 backend does not infer pitch, recognize the full score or apply lyrics.
 Verify every position and text assignment before confirming the existing
 additive lyric edit. No accuracy claim for real scans or deployment.
+
+### Typed staff symbol candidates (research v2)
+
+The staff crop review explicitly requests v2 geometry. It shows
+filled/hollow head and canonical half/whole rest-block labels; mild
+deskew retains original horizontal source coordinates. The client
+checks the crop identity, bounds, sequence, expected written symbol
+types and non-tuplet context before enabling copying. Other rests,
+complex durations and uncertain or mismatched shapes remain manual.
+Rest anchors remain blocking events and never become lyric slots.
+The user must still review every copied position and separately confirm
+all lyric additions. No full score inference or real-scan accuracy claim.
