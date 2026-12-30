@@ -995,7 +995,7 @@
   function expectedStaffKind(event){
     const duration=staffDuration(event);
     if(event.reason==="rest")return duration===2?"half_rest_block":duration===4?"whole_rest_block":duration===1?"quarter_rest":duration===.5?"eighth_rest":null;
-    return [2,3,4,6].includes(duration)?"hollow_head":[1,1.5,.5,.75,.25,.375,.125,.1875].includes(duration)?"filled_head":null;
+    return [2,3,3.5,4,6,7].includes(duration)?"hollow_head":[1,1.5,1.75,.5,.75,.875,.25,.375,.4375,.125,.1875,.21875,.0625,.09375,.109375].includes(duration)?"filled_head":null;
   }
   function validRhythmCandidate(c){
     if(!rhythmEvidence.includes(c.rhythm_evidence)||!["none","up","down"].includes(c.stem_direction))return false;
@@ -1007,13 +1007,14 @@
   function quarterValue(raw){
     if(typeof raw!=="string"||!/^\d{1,6}(?:\/[1-9]\d{0,5})?$/.test(raw))return null;
     const [n,d=1]=raw.split("/").map(Number),v=n/d;
-    return Number.isFinite(v)&&v>0?v:null;
+    let a=n,b=d;while(b){const rest=a%b;a=b;b=rest;}
+    return Number.isFinite(v)&&v>0&&a===1&&raw===(d===1?String(n):n+"/"+d)?v:null;
   }
   function validDurationCandidate(c){
     const mark=c.mark_count,dot=c.dot_count,ev=c.rhythm_evidence,kind=c.kind;
-    if(!(mark===null||Number.isInteger(mark)&&mark>=0&&mark<=3)||!(dot===null||dot===0||dot===1))return false;
-    if(ev==="rest_shape"&&mark!==null||["isolated_stem","stemless_head"].includes(ev)&&mark!==0||
-      ["flag_candidate","beam_candidate"].includes(ev)&&mark!==null&&(mark<1||ev==="beam_candidate"&&mark>2)||ev==="uncertain"&&mark!==null)return false;
+    if(!(mark===null||Number.isInteger(mark)&&mark>=0&&mark<=4)||!(dot===null||dot===0||dot===1||dot===2))return false;
+    if(ev==="rest_shape"&&(mark!==null||dot!==0&&dot!==null)||["isolated_stem","stemless_head"].includes(ev)&&mark!==0||
+      ["flag_candidate","beam_candidate"].includes(ev)&&mark!==null&&(mark<1||kind!=="filled_head")||ev==="uncertain"&&mark!==null)return false;
     let base=null;
     if(ev==="rest_shape"&&dot===0)base=({whole_rest_block:4,half_rest_block:2,quarter_rest:1,eighth_rest:.5})[kind]??null;
     else if(kind==="hollow_head"&&mark===0)base=ev==="stemless_head"?4:ev==="isolated_stem"?2:null;
@@ -1021,7 +1022,7 @@
       if(ev==="isolated_stem"&&mark===0)base=1;
       else if(["flag_candidate","beam_candidate"].includes(ev)&&mark>0)base=1/2**mark;
     }
-    const expected=base===null||dot===null?null:base*(dot===1?1.5:1);
+    const expected=base===null||dot===null?null:base*(dot===2?1.75:dot===1?1.5:1);
     return expected===null?c.duration_quarters===null:quarterValue(c.duration_quarters)===expected;
   }
   function validDurationCheck(d,p){
@@ -1036,6 +1037,17 @@
     const total=observed.reduce((a,b)=>a+b,0);
     return quarterValue(check.observed_total)===total&&check.state===(Math.abs(total-written)<1e-7?"total_match":"total_mismatch");
   }
+  function validateStaffDurationPacket(d,p,staffDigest,hasTuplets){
+    const integer=Number.isInteger, states=["no_clear_staff","no_candidates","ambiguous_candidates","candidates_found"];
+    if(d.version!==5||d.basis!=="unreviewed_staff_advanced_duration_candidates"||d.score_sha256!==p.score_sha256||d.crop_sha256!==p.crop_sha256||d.staff_sha256!==staffDigest||d.voice!==p.voice||d.measure!==p.measure||d.stanza!==p.stanza||d.width!==p.width||
+        !integer(d.height)||d.height<60||d.height>800||!states.includes(d.detector_state)||!Number.isFinite(d.skew_degrees)||Math.abs(d.skew_degrees)>2||
+        !Array.isArray(d.staff_lines)||![0,5].includes(d.staff_lines.length)||d.staff_lines.some((y,i)=>!integer(y)||y<0||y>=d.height||(i&&y<=d.staff_lines[i-1]))||
+        !Array.isArray(d.candidates)||d.candidates.length>64||d.candidates.some((c,i)=>!c||c.candidate!==i+1||!staffKinds.includes(c.kind)||!validRhythmCandidate(c)||!validDurationCandidate(c)||![c.left,c.top,c.right,c.bottom,c.x,c.y].every(integer)||c.left<0||c.top<0||c.right>d.width||c.bottom>d.height||c.left>c.x||c.x>=c.right||c.top>c.y||c.y>=c.bottom||(i&&c.x<d.candidates[i-1].x))||
+        !["unsupported_event_types","uncertain_detection","candidate_count_mismatch","candidate_type_mismatch","duration_evidence_mismatch","duration_total_mismatch","review_ordered_candidates"].includes(d.proposal_state)||!Array.isArray(d.proposals)||!validDurationCheck(d,p)||
+        (d.proposal_state==="review_ordered_candidates"?(d.detector_state!=="candidates_found"||d.duration_check.state!=="total_match"||d.staff_lines.length!==5||hasTuplets||d.proposals.length!==p.events.length||d.candidates.length!==p.events.length||d.proposals.some((a,i)=>!a||a.event!==p.events[i].event||a.candidate!==i+1||a.x!==d.candidates[i].x||a.kind!==d.candidates[i].kind||a.kind!==expectedStaffKind(p.events[i])||a.rhythm_evidence!==d.candidates[i].rhythm_evidence||a.duration_quarters!==d.candidates[i].duration_quarters||quarterValue(a.duration_quarters)!==staffDuration(p.events[i])||(i&&a.x-d.proposals[i-1].x<4))):d.proposals.length!==0))
+      throw new Error("Invalid staff symbol candidate response.");
+    return d;
+  }
   $("lyric-staff-detect").addEventListener("click",async()=>{
     if(state.busy||!lyricReview.prepared||!$("lyric-staff-span").checked)return;
     clearStaffCandidates(); invalidateLyricAlignment();
@@ -1046,16 +1058,9 @@
       setBusy(true);status("lyric-staff-status","Finding staff symbol candidates…");
       const form=new FormData();
       form.append("file",file);form.append("score_json",JSON.stringify(lyricReview.normalized));
-      for(const [k,v] of Object.entries({score_sha256:p.score_sha256,crop_sha256:p.crop_sha256,voice:p.voice,measure:p.measure,stanza:p.stanza,lyric_width:p.width,same_span:"true",candidate_version:"4"}))form.append(k,String(v));
+      for(const [k,v] of Object.entries({score_sha256:p.score_sha256,crop_sha256:p.crop_sha256,voice:p.voice,measure:p.measure,stanza:p.stanza,lyric_width:p.width,same_span:"true",candidate_version:"5"}))form.append(k,String(v));
       const d=await api("/lyric-review/noteheads",form);
-      const integer=Number.isInteger, states=["no_clear_staff","no_candidates","ambiguous_candidates","candidates_found"];
-      if(d.version!==4||d.basis!=="unreviewed_staff_duration_candidates"||d.score_sha256!==p.score_sha256||d.crop_sha256!==p.crop_sha256||d.staff_sha256!==await hashFile(file)||d.voice!==p.voice||d.measure!==p.measure||d.stanza!==p.stanza||d.width!==p.width||
-        !integer(d.height)||d.height<60||d.height>800||!states.includes(d.detector_state)||!Number.isFinite(d.skew_degrees)||Math.abs(d.skew_degrees)>2||
-        !Array.isArray(d.staff_lines)||![0,5].includes(d.staff_lines.length)||d.staff_lines.some((y,i)=>!integer(y)||y<0||y>=d.height||(i&&y<=d.staff_lines[i-1]))||
-        !Array.isArray(d.candidates)||d.candidates.length>64||d.candidates.some((c,i)=>!c||c.candidate!==i+1||!staffKinds.includes(c.kind)||!validRhythmCandidate(c)||!validDurationCandidate(c)||![c.left,c.top,c.right,c.bottom,c.x,c.y].every(integer)||c.left<0||c.top<0||c.right>d.width||c.bottom>d.height||c.left>c.x||c.x>=c.right||c.top>c.y||c.y>=c.bottom||(i&&c.x<d.candidates[i-1].x))||
-        !["unsupported_event_types","uncertain_detection","candidate_count_mismatch","candidate_type_mismatch","duration_evidence_mismatch","duration_total_mismatch","review_ordered_candidates"].includes(d.proposal_state)||!Array.isArray(d.proposals)||!validDurationCheck(d,p)||
-        (d.proposal_state==="review_ordered_candidates"?(d.detector_state!=="candidates_found"||d.duration_check.state!=="total_match"||d.staff_lines.length!==5||tupletSchedule(lyricReview.normalized).some(t=>t[0]===p.voice&&t[1]===p.measure-1)||d.proposals.length!==p.events.length||d.candidates.length!==p.events.length||d.proposals.some((a,i)=>!a||a.event!==p.events[i].event||a.candidate!==i+1||a.x!==d.candidates[i].x||a.kind!==d.candidates[i].kind||a.kind!==expectedStaffKind(p.events[i])||a.rhythm_evidence!==d.candidates[i].rhythm_evidence||a.duration_quarters!==d.candidates[i].duration_quarters||quarterValue(a.duration_quarters)!==staffDuration(p.events[i])||(i&&a.x-d.proposals[i-1].x<4))):d.proposals.length!==0))
-        throw new Error("Invalid staff symbol candidate response.");
+      validateStaffDurationPacket(d,p,await hashFile(file),tupletSchedule(lyricReview.normalized).some(t=>t[0]===p.voice&&t[1]===p.measure-1));
       if(stableJSON(buildRequest())!==lyricReview.source)throw new Error("Editor changed. Prepare again.");
       lyricReview.staff=d;
       lyricReview.staffURL=URL.createObjectURL(file);
@@ -1065,7 +1070,7 @@
         const box=document.createElement("div");
         Object.assign(box.style,{position:"absolute",boxSizing:"border-box",border:"2px solid #e45416",left:(100*c.left/d.width)+"%",top:(100*c.top/d.height)+"%",width:(100*(c.right-c.left)/d.width)+"%",height:(100*(c.bottom-c.top)/d.height)+"%"});
         $("lyric-staff-overlay").append(box);
-        const li=document.createElement("li");li.textContent="Candidate "+c.candidate+" · "+c.kind.replaceAll("_"," ")+" · "+c.rhythm_evidence.replaceAll("_"," ")+(c.mark_count>0?" · "+c.mark_count+" mark(s)":"")+(c.dot_count===1?" · dotted":"")+" · "+(c.duration_quarters===null?"duration unresolved":c.duration_quarters+" quarter units")+" · x="+c.x+" px, y="+c.y+" px";$("lyric-staff-candidates").append(li);
+        const li=document.createElement("li");li.textContent="Candidate "+c.candidate+" · "+c.kind.replaceAll("_"," ")+" · "+c.rhythm_evidence.replaceAll("_"," ")+(c.mark_count>0?" · "+c.mark_count+" mark(s)":"")+(c.dot_count===2?" · double dotted":c.dot_count===1?" · dotted":"")+" · "+(c.duration_quarters===null?"duration unresolved":c.duration_quarters+" quarter units")+" · x="+c.x+" px, y="+c.y+" px";$("lyric-staff-candidates").append(li);
       }
       const reasons={unsupported_event_types:"Written events require manual anchors (unsupported glyph duration, rest or tuplet).",uncertain_detection:"No clear unambiguous symbol sequence. Mark positions manually.",candidate_count_mismatch:"Candidate count differs from written events. Mark positions manually.",candidate_type_mismatch:"Candidate symbol types differ from written events. Mark positions manually.",duration_evidence_mismatch:"Individual durations are unresolved or incompatible. Mark positions manually.",duration_total_mismatch:"Detected duration total differs from the written measure. Mark positions manually.",review_ordered_candidates:"Unreviewed ordered positions available. Check every box against the source; copy only if correct."};
       status("lyric-staff-status",d.candidates.length+" candidate(s). Written duration "+d.duration_check.written_total+" quarter units; detected "+(d.duration_check.observed_total??"unresolved")+". "+(d.skew_degrees?"Mild skew corrected; source x positions preserved. ":"")+reasons[d.proposal_state],d.proposals.length===0);

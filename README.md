@@ -345,3 +345,23 @@ manual. Matching totals alone do not enable copying. The reviewer
 still verifies all source positions and only explicitly confirmed
 additive lyrics are applied. No automatic notation conversion or
 real-corpus accuracy claim.
+
+
+### Advanced staff duration candidates (research v5)
+
+The research client requests v5 from the existing staff crop endpoint.
+It reviews conservative mixed full-beam and inward partial-beam evidence,
+up to four attached flag/beam marks, and two compatible augmentation
+dots. Validate the canonical rational duration of each candidate
+from its mark and dot counts, the normalized written event sequence,
+measure total, source identity and bounds. Equal-total reordered
+events never enable copy; unresolved or unsupported evidence remains
+manual. Earlier API versions remain available; this is not score
+reconstruction. Shorter and dotted rests, more complex beams, tuplets
+and unvalidated scan layouts still require manual review. No real-corpus
+accuracy claim, training or production deployment.
+
+Dependency-free checks: `node --test tests/staff_duration_contract.test.cjs`.
+A focused local browser/API exercise is available via
+`python tests/staff_advanced_duration_smoke.py` (requires Playwright,
+Chromium and configured local English lyric OCR, not engraving or AI).
