@@ -718,3 +718,24 @@ dialog li {margin:14px 0}
 
 .reverse-switch {margin:0 0 20px;font-size:14px;font-weight:650}
 .reverse-switch a {color:var(--accent-2);text-decoration:underline;text-underline-offset:3px}
+
+/* MusicXML rehearsal controls */
+.rehearsal {padding:14px;border:1px solid #dce3ee;border-radius:14px;background:#f1f5fa}
+.piano-bar,.piano-parts,#piano-tracks {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.piano-bar strong {margin-right:auto}
+.piano-bar label,.rehearsal small,#playback-status {font-size:13px;color:var(--ink-soft)}
+.rehearsal small {display:block}
+#playback-status {margin:5px 0 0}
+#playback-status.error {color:var(--danger)}
+.rehearsal select,.rehearsal button {font-size:14px;padding:7px 12px;border-radius:9px;min-height:36px}
+.rehearsal select,.piano-parts button,.piano-track {border:1px solid #c3cfdf;background:white}
+.piano-parts {margin:12px 0;max-height:144px;overflow:auto;padding:3px}
+#piano-tracks {display:contents}
+.piano-track {display:flex;align-items:center;border-radius:9px;max-width:100%}
+.piano-track label {display:flex;align-items:center;padding:7px 10px;gap:6px;font-size:14px;overflow-wrap:anywhere;cursor:pointer}
+.piano-track input {accent-color:var(--accent-2);width:16px;height:16px;margin:0;flex:none}
+.piano-track:has(:checked) {background:#e0eaf9;border-color:#91a9cb}
+.piano-track button {background:transparent;border:none;border-left:1px solid #c3cfdf;border-radius:0;padding-inline:9px}
+.piano-parts button:hover {color:#143864;text-decoration:underline}
+#workspace-screen .workspace-grid {flex:1 0 auto}
+#workspace-screen .score-preview-shell {height:55vh}

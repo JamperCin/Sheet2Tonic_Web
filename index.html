@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Sheet2Tonic Studio</title>
-  <link rel="stylesheet" href="/assets/styles.css?v=3" />
+  <link rel="stylesheet" href="/assets/styles.css?v=4" />
 </head>
 <body>
   <header class="mast shell">
@@ -195,9 +195,28 @@
           <div>
             <strong>Rendered Sheet Music Preview</strong>
             <p id="score-preview-status" class="musicxml-hint">Sheet preview will appear here after MusicXML extraction.</p>
-            <p id="playback-status" class="field-hint">Playback uses the current MusicXML in the editor.</p>
           </div>
         </div>
+        <section class="rehearsal" aria-labelledby="piano-title">
+          <div class="piano-bar">
+            <strong id="piano-title">Piano rehearsal</strong>
+            <label>Speed
+              <select id="piano-speed">
+                <option value="0.5">50%</option><option value="0.75">75%</option>
+                <option value="0.9">90%</option><option value="1" selected>100%</option>
+                <option value="1.25">125%</option>
+              </select>
+            </label>
+            <button id="play-score-btn" type="button" class="btn btn-secondary" disabled>▶ Play</button>
+            <button id="stop-score-btn" type="button" class="btn btn-ghost" disabled>Stop</button>
+          </div>
+          <div class="piano-parts" role="group" aria-label="Choose parts to hear">
+            <button type="button" id="piano-all">All parts</button>
+            <div id="piano-tracks"></div>
+          </div>
+          <small>Uncheck a part to sing it yourself, or choose Solo to hear it alone. Plays written measures once at the opening tempo.</small>
+          <p id="playback-status" class="field-hint" role="status"></p>
+        </section>
         <div id="score-preview-shell" class="score-preview-shell">
           <div id="score-preview" class="score-preview"></div>
         </div>
@@ -222,8 +241,6 @@
 
     <footer class="workspace-footer">
       <div class="workspace-footer-group">
-        <button id="play-score-btn" type="button" class="btn btn-secondary" disabled>Play Score</button>
-        <button id="stop-score-btn" type="button" class="btn btn-ghost" disabled>Stop</button>
         <button id="reset-xml-btn" type="button" class="btn btn-ghost" disabled>Reset XML</button>
         <button id="render-score-btn" type="button" class="btn btn-secondary" disabled>Update preview</button>
       </div>
@@ -360,7 +377,8 @@
   <script src="/assets/job-status.js?v=3" defer></script>
   <script src="/assets/automatic-review.js" defer></script>
   <script src="/assets/conversion-agent.js?v=1" defer></script>
-  <script src="/assets/app.js?v=12" defer></script>
+  <script src="/assets/rehearsal.js?v=1" defer></script>
+  <script src="/assets/app.js?v=13" defer></script>
   <script src="/assets/lyric-review.js" defer></script>
 </body>
 </html>

@@ -21,6 +21,26 @@ python3 -m http.server 3000 --bind 127.0.0.1 --directory dist
 Open http://127.0.0.1:3000. Rebuild after editing. The API defaults to allowing localhost and 127.0.0.1 on port 3000 when WEB_ORIGINS is unset.
 
 
+## Piano rehearsal in the MusicXML workspace
+
+Convert a score and open **Review your score**. Choose **Solo** beside one
+line, check multiple lines or uncheck your own to sing with the others.
+**All parts** restores the full mix. Choose speed before pressing **Play**.
+Switch parts while playing. Editing the XML or leaving the workspace stops
+playback. The browser synthesizes piano-style tones locally from the MusicXML
+in the editor. No microphone, external audio provider or extra upload is used.
+
+This preview plays written measures once using the opening tempo (default
+96 quarter notes per minute). It uses written pitches and separate MusicXML
+part/staff/voice identifiers. A chord without separate voices remains one
+track. Check the extracted XML if a part is missing. Repeats, jumps, tempo
+changes, transposing instruments and unpitched percussion are outside this
+preview. The native mobile app and server audio export are separate work.
+
+After the local build, run `node tests/rehearsal_smoke.cjs` with Chrome and
+`playwright-core` available. The test intercepts requests locally and uses
+synthetic input and a simulated conversion service.
+
 ## Experimental tonic-to-staff workspace
 
 On the research branch, open `/tonic-to-sheet.html` or follow the link on

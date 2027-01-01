@@ -18,7 +18,7 @@ async function exercise(consent, reply, changed=false) {
     DOMParser:class{parseFromString(){return xml}},
     XMLSerializer:class{serializeToString(){return 'patched'}},
     API_BASE:'',FormData,Blob,
-    async fetch(url,options){
+    Sheet2TonicAccess: { async request(url,options){
       calls.push(url);
       if(url==='/lyrics/preview')return {ok:true,json:async()=>({image:'png',slots:[{note:0,x:20}]})};
       if(url==='/lyrics/suggest'){
@@ -26,7 +26,7 @@ async function exercise(consent, reply, changed=false) {
         return {ok:!!reply,status:429,json:async()=>({syllables:[reply]})};
       }
       return {ok:true,json:async()=>({...local,measure_layout:[{number:'1',lyrics:'test',alto:changed?'b':'a'}]})};
-    }
+    } }
   });
   const out=await run(new BlobFile(),local,consent,undefined,()=>{});
   return {calls,updated:out.result!==local};

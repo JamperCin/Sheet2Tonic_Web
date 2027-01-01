@@ -16,12 +16,9 @@ const workspaceScreen = document.getElementById("workspace-screen");
 const workspaceClose = document.getElementById("workspace-close");
 const scorePreviewCard = document.getElementById("score-preview-card");
 const scorePreviewStatus = document.getElementById("score-preview-status");
-const playbackStatus = document.getElementById("playback-status");
 const scorePreviewShell = document.getElementById("score-preview-shell");
 const scorePreview = document.getElementById("score-preview");
 const renderScoreBtn = document.getElementById("render-score-btn");
-const playScoreBtn = document.getElementById("play-score-btn");
-const stopScoreBtn = document.getElementById("stop-score-btn");
 const musicxmlEditor = document.getElementById("musicxml-editor");
 const processXmlBtn = document.getElementById("process-xml-btn");
 const processXmlMusic21Btn = document.getElementById("process-xml-music21-btn");
@@ -67,10 +64,6 @@ let originalMusicXmlText = "";
 let originalChecks = null;
 let renderedMusicXmlText = "";
 let scorePreviewRenderer = null;
-let playbackContext = null;
-let playbackGain = null;
-let playbackOscillators = [];
-let playbackTimeoutId = null;
 let currentTonicLayout = [];
 let currentTonicRenderOptions = {
   title: "",
@@ -101,19 +94,6 @@ function setScorePreviewStatus(message, type = "") {
   if (type) {
     scorePreviewStatus.classList.add(type);
   }
-}
-
-function setPlaybackStatus(message, type = "") {
-  playbackStatus.textContent = message;
-  playbackStatus.classList.remove("success", "error");
-  if (type) {
-    playbackStatus.classList.add(type);
-  }
-}
-
-function updatePlaybackControls(isPlaying) {
-  playScoreBtn.disabled = isPlaying || !musicxmlEditor.value.trim();
-  stopScoreBtn.disabled = !isPlaying;
 }
 
 function extensionFromName(name) {
@@ -153,224 +133,8 @@ function openWorkspaceModal() {
 function closeWorkspaceModal() {
   workspaceScreen.classList.add("hidden");
   appLayout.classList.remove("hidden");
-  stopScorePlayback(true);
+  rehearsal.stop();
 }
-
-function midiToFrequency(midi) {
-  return 440 * (2 ** ((midi - 69) / 12));
-}
-
-function xmlPitchToMidi(noteEl) {
-  const pitchEl = noteEl.getElementsByTagName("pitch")[0];
-  if (!pitchEl) {
-    return null;
-  }
-  const step = pitchEl.getElementsByTagName("step")[0]?.textContent?.trim();
-  const octave = Number.parseInt(pitchEl.getElementsByTagName("octave")[0]?.textContent ?? "", 10);
-  const alter = Number.parseInt(pitchEl.getElementsByTagName("alter")[0]?.textContent ?? "0", 10);
-  const semitoneByStep = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
-  if (!step || Number.isNaN(octave) || !(step in semitoneByStep)) {
-    return null;
-  }
-  return ((octave + 1) * 12) + semitoneByStep[step] + alter;
-}
-
-function detectPlaybackTempo(root) {
-  const soundEl = root.querySelector("direction sound[tempo], sound[tempo]");
-  if (soundEl) {
-    const tempo = Number.parseFloat(soundEl.getAttribute("tempo") || "");
-    if (Number.isFinite(tempo) && tempo > 0) {
-      return tempo;
-    }
-  }
-
-  const perMinuteEl = root.querySelector("direction metronome per-minute, metronome per-minute");
-  if (perMinuteEl) {
-    const tempo = Number.parseFloat(perMinuteEl.textContent || "");
-    if (Number.isFinite(tempo) && tempo > 0) {
-      return tempo;
-    }
-  }
-
-  return 96;
-}
-
-function collectPlaybackEvents(xmlText) {
-  const parsed = new DOMParser().parseFromString(xmlText, "application/xml");
-  const parserError = parsed.querySelector("parsererror");
-  if (parserError) {
-    throw new Error("MusicXML is not valid enough for playback.");
-  }
-
-  const root = parsed.documentElement;
-  const tempo = detectPlaybackTempo(root);
-  const secondsPerQuarter = 60 / tempo;
-  const parts = Array.from(root.children).filter((node) => node.tagName === "part");
-  const events = [];
-
-  for (const part of parts) {
-    let divisions = 1;
-    let currentUnits = 0;
-    let lastNoteStart = 0;
-
-    for (const measure of Array.from(part.children).filter((node) => node.tagName === "measure")) {
-      for (const child of Array.from(measure.children)) {
-        if (child.tagName === "attributes") {
-          const divisionsEl = child.getElementsByTagName("divisions")[0];
-          if (divisionsEl) {
-            const parsedDivisions = Number.parseFloat(divisionsEl.textContent || "");
-            if (Number.isFinite(parsedDivisions) && parsedDivisions > 0) {
-              divisions = parsedDivisions;
-            }
-          }
-          continue;
-        }
-
-        if (child.tagName === "backup") {
-          const duration = Number.parseFloat(child.getElementsByTagName("duration")[0]?.textContent || "0");
-          currentUnits = Math.max(0, currentUnits - duration);
-          continue;
-        }
-
-        if (child.tagName === "forward") {
-          const duration = Number.parseFloat(child.getElementsByTagName("duration")[0]?.textContent || "0");
-          currentUnits += duration;
-          continue;
-        }
-
-        if (child.tagName !== "note") {
-          continue;
-        }
-
-        const durationUnits = Number.parseFloat(child.getElementsByTagName("duration")[0]?.textContent || "0");
-        const isChord = child.getElementsByTagName("chord").length > 0;
-        const startUnits = isChord ? lastNoteStart : currentUnits;
-        if (!isChord) {
-          currentUnits += durationUnits;
-        }
-        lastNoteStart = startUnits;
-
-        if (child.getElementsByTagName("rest").length > 0) {
-          continue;
-        }
-
-        const midi = xmlPitchToMidi(child);
-        if (!Number.isFinite(midi)) {
-          continue;
-        }
-
-        const startSeconds = (startUnits / Math.max(divisions, 1)) * secondsPerQuarter;
-        const durationSeconds = Math.max((durationUnits / Math.max(divisions, 1)) * secondsPerQuarter, 0.12);
-        events.push({
-          startSeconds,
-          durationSeconds,
-          frequency: midiToFrequency(midi),
-        });
-      }
-    }
-  }
-
-  return events.sort((left, right) => left.startSeconds - right.startSeconds);
-}
-
-async function stopScorePlayback(silent = false) {
-  if (playbackTimeoutId) {
-    window.clearTimeout(playbackTimeoutId);
-    playbackTimeoutId = null;
-  }
-
-  for (const oscillator of playbackOscillators) {
-    try {
-      oscillator.stop();
-    } catch {}
-    try {
-      oscillator.disconnect();
-    } catch {}
-  }
-  playbackOscillators = [];
-
-  if (playbackGain) {
-    try {
-      playbackGain.disconnect();
-    } catch {}
-    playbackGain = null;
-  }
-
-  if (playbackContext) {
-    try {
-      await playbackContext.close();
-    } catch {}
-    playbackContext = null;
-  }
-
-  updatePlaybackControls(false);
-  if (!silent) {
-    setPlaybackStatus("Playback stopped.");
-  }
-}
-
-async function playScoreFromXml(xmlText) {
-  const trimmedXml = xmlText.trim();
-  if (!trimmedXml) {
-    setPlaybackStatus("MusicXML is empty.", "error");
-    return;
-  }
-
-  await stopScorePlayback(true);
-
-  const events = collectPlaybackEvents(trimmedXml);
-  if (!events.length) {
-    setPlaybackStatus("No playable notes were found in the current MusicXML.", "error");
-    return;
-  }
-
-  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-  if (!AudioContextClass) {
-    setPlaybackStatus("This browser does not support Web Audio playback.", "error");
-    return;
-  }
-
-  playbackContext = new AudioContextClass();
-  await playbackContext.resume();
-
-  playbackGain = playbackContext.createGain();
-  playbackGain.gain.value = 0.1;
-  playbackGain.connect(playbackContext.destination);
-
-  const startAt = playbackContext.currentTime + 0.08;
-  let finalEnd = startAt;
-
-  for (const event of events) {
-    const oscillator = playbackContext.createOscillator();
-    const noteGain = playbackContext.createGain();
-    const noteStart = startAt + event.startSeconds;
-    const noteEnd = noteStart + event.durationSeconds;
-
-    oscillator.type = "triangle";
-    oscillator.frequency.setValueAtTime(event.frequency, noteStart);
-
-    noteGain.gain.setValueAtTime(0.0001, noteStart);
-    noteGain.gain.linearRampToValueAtTime(0.24, noteStart + 0.02);
-    noteGain.gain.exponentialRampToValueAtTime(0.0001, noteEnd + 0.03);
-
-    oscillator.connect(noteGain);
-    noteGain.connect(playbackGain);
-    oscillator.start(noteStart);
-    oscillator.stop(noteEnd + 0.05);
-
-    playbackOscillators.push(oscillator);
-    finalEnd = Math.max(finalEnd, noteEnd + 0.05);
-  }
-
-  updatePlaybackControls(true);
-  setPlaybackStatus("Playing rendered score preview...", "success");
-  playbackTimeoutId = window.setTimeout(() => {
-    stopScorePlayback(true);
-    setPlaybackStatus("Playback finished.", "success");
-  }, Math.max(0, (finalEnd - playbackContext.currentTime) * 1000));
-}
-
-
 
 function setKeyDropdownValue(value) {
   const availableValues = Array.from(targetKeyInput.options).map((option) => option.value);
@@ -563,7 +327,7 @@ function groupMeasureLayoutByMusicXml(measureLayout, musicxmlText) {
 }
 
 function openTonicWorkspace() {
-  stopScorePlayback(true);
+  rehearsal.stop();
   appLayout.classList.add("hidden");
   workspaceScreen.classList.add("hidden");
   tonicScreen.classList.remove("hidden");
@@ -901,12 +665,11 @@ function resetConversionArtifacts() {
   resetXmlBtn.disabled = true;
   renderScoreBtn.disabled = true;
   openWorkspaceBtn.disabled = true;
-  updatePlaybackControls(false);
+  rehearsal.refresh();
   scorePreview.innerHTML = "";
   setScorePreviewStatus("Sheet preview will appear here after MusicXML extraction.");
-  setPlaybackStatus("Playback uses the current MusicXML in the editor.");
   workspaceSummary.textContent = "MusicXML workspace will be ready after extraction.";
-  stopScorePlayback(true);
+  rehearsal.stop();
   closeTonicWorkspace();
   closeWorkspaceModal();
 }
@@ -1220,7 +983,7 @@ form.addEventListener("submit", async (event) => {
     resetXmlBtn.disabled = !originalMusicXmlText.trim();
     renderScoreBtn.disabled = !originalMusicXmlText.trim();
     openWorkspaceBtn.disabled = !originalMusicXmlText.trim();
-    updatePlaybackControls(false);
+    rehearsal.refresh();
 
     if (musicxmlEditor.value.trim()) {
       await renderSheetMusicPreview(musicxmlEditor.value, "initial");
@@ -1271,7 +1034,7 @@ musicxmlEditor.addEventListener("input", () => {
   processXmlSimpleBtn.disabled = !hasText;
   renderScoreBtn.disabled = !hasText;
   openWorkspaceBtn.disabled = !hasText;
-  updatePlaybackControls(false);
+  rehearsal.refresh();
   resetXmlBtn.disabled = !originalMusicXmlText.trim();
   if (!hasText) {
     scorePreview.innerHTML = '<p class="score-preview-empty">MusicXML is empty. Add or restore XML, then render the score preview.</p>';
@@ -1365,19 +1128,6 @@ tonicLayoutGrid.addEventListener("change", (event) => {
 
 renderScoreBtn.addEventListener("click", async () => {
   await renderSheetMusicPreview(musicxmlEditor.value, "edited");
-});
-
-playScoreBtn.addEventListener("click", async () => {
-  try {
-    await playScoreFromXml(musicxmlEditor.value);
-  } catch (error) {
-    setPlaybackStatus(error.message || "Playback failed.", "error");
-    updatePlaybackControls(false);
-  }
-});
-
-stopScoreBtn.addEventListener("click", async () => {
-  await stopScorePlayback();
 });
 
 async function processMusicXml(analysisRoute) {

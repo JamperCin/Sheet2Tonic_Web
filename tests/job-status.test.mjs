@@ -13,14 +13,15 @@ function simulate(...responses) {
     AbortSignal,
     Date: class extends Date { static now() { return now; } },
     setTimeout(resolve, ms) { now += ms; resolve(); },
-    async fetch(url) {
+    Sheet2TonicAccess: { async request(url, options) {
+      assert.equal(options.headers["X-Job-Token"], "test-token");
       urls.push(url);
       const next = responses.shift();
       if (next instanceof Error) throw next;
       return next;
-    },
+    } },
   });
-  return { urls, waits, result: read("/jobs/42", 240000, seconds => waits.push(seconds)) };
+  return { urls, waits, result: read("/jobs/42", "test-token", 240000, seconds => waits.push(seconds)) };
 }
 
 test("network, timeout and service failures recover on the original job", async () => {
